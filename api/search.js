@@ -97,7 +97,7 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') { res.status(405).json({ error: 'POST only' }); return; }
   const q = String((req.body && req.body.q) || '').trim().slice(0, 300);
   const kind = (req.body && req.body.kind) === 'song' ? 'song' : 'video';
-  if (!q) { res.status(400).json({ error: 'Describe the video you want first.' }); return; }
+  if (!q && !((req.body && req.body.source) === 'archive' && req.body.albumId)) { res.status(400).json({ error: 'Describe the video you want first.' }); return; }
   if ((req.body && req.body.source) === 'archive' && req.body.albumId) {
     const id = String(req.body.albumId).replace(/[^\w.-]/g, '').slice(0, 120);
     try {
