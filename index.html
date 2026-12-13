@@ -234,6 +234,17 @@
     <p class="small">Playlist feed: <code id="epPlaylist"></code><br>
       Playlist player: <code id="epPlaylistPlay"></code></p>
   </section>
+
+  <section class="card" id="channelCard">
+    <h2>📺 YouTube Channel</h2>
+    <p class="small" style="margin-top:0">Step inside a channel: its videos and playlists, ready to import. YouTube only lets apps see <b>public</b> and <b>unlisted</b> playlists — private ones are walled off by YouTube itself. Flip a playlist to Unlisted in YouTube Studio and it shows up here.</p>
+    <div class="row">
+      <input id="chInput" type="text" placeholder="Channel link or @handle — e.g. https://youtube.com/@mikeford1472" aria-label="YouTube channel link or handle" style="flex:2">
+      <button id="chGo" class="gold" type="button">Open channel</button>
+    </div>
+    <div id="chBody" style="margin-top:10px"></div>
+    <p class="small" id="chMsg"></p>
+  </section>
 </main>
 <div id="shareSheet">
   <div class="ssCard">
@@ -908,6 +919,82 @@
       .catch(function(){ $("plMsg").textContent = "Could not add — check your connection and try again."; });
   });
   $("plOpen").addEventListener("click", function(){ window.open(playUrl("playlist=" + encodeURIComponent(plSlug())) || ("/play/playlist/" + encodeURIComponent(plSlug())), "_blank", "noopener"); });
+
+  // ---- YouTube Channel card ----
+  var chData = null;
+  try{ var savedCh = localStorage.getItem("vf-channel"); if(savedCh) $("chInput").value = savedCh; }catch(e){}
+  function chImport(pl, btn){
+    btn.disabled = true; var was = btn.textContent; btn.textContent = "Importing…";
+    fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "import", url: "https://www.youtube.com/playlist?list=" + pl.id, h: HH.code || undefined }) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if(j && !j.error){ sfx("fanfare"); noteFreshPl({ slug: j.playlist, name: j.name, count: j.total, source: "youtube" }); $("chMsg").textContent = "Imported “" + (j.name || pl.title) + "” — " + (j.total || 0) + " songs ✓. Find it under the YouTube header in Music playlists, A–Z."; btn.textContent = "↻ Re-import"; btn.disabled = false; refreshPlaylists(); }
+        else { $("chMsg").textContent = "That import failed — the playlist may be private."; btn.disabled = false; btn.textContent = was; }
+      })
+      .catch(function(){ $("chMsg").textContent = "Import failed — check your connection."; btn.disabled = false; btn.textContent = was; });
+  }
+  function chRow(pl, isUploads){
+    var row = document.createElement("div"); row.className = "srow";
+    if(pl.thumb){ var im = document.createElement("img"); im.src = pl.thumb; im.alt = ""; im.style.cssText = "width:64px;height:36px;object-fit:cover;border-radius:6px"; row.appendChild(im); }
+    var t = document.createElement("div"); t.className = "t"; t.textContent = pl.title + " · " + pl.count + (isUploads ? " videos" : " songs"); row.appendChild(t);
+    var b = document.createElement("div"); b.className = "b";
+    var slug = "yt-" + String(pl.id).slice(0, 12).toLowerCase();
+    var imported = playlistDirCache.some(function(p){ return p.slug === slug; });
+    var btn = document.createElement("button"); btn.type = "button"; btn.textContent = imported ? "↻ Re-import" : "Import";
+    btn.addEventListener("click", function(){ chImport(pl, btn); });
+    b.appendChild(btn); row.appendChild(b);
+    return row;
+  }
+  function renderChannel(){
+    var box = $("chBody"); box.innerHTML = "";
+    if(!chData) return;
+    var c = chData.channel;
+    var head = document.createElement("div"); head.className = "row"; head.style.alignItems = "center";
+    if(c.avatar){ var im = document.createElement("img"); im.src = c.avatar; im.alt = ""; im.style.cssText = "width:44px;height:44px;border-radius:50%"; head.appendChild(im); }
+    var t = document.createElement("div");
+    var nm = document.createElement("div"); nm.style.fontWeight = "700"; nm.textContent = c.title; t.appendChild(nm);
+    var hd = document.createElement("div"); hd.className = "small"; hd.textContent = c.handle || ""; t.appendChild(hd);
+    head.appendChild(t); box.appendChild(head);
+    var sub = document.createElement("h3"); sub.className = "plGroupHead"; sub.textContent = "🎬 Videos"; box.appendChild(sub);
+    if(c.uploadsId && c.uploadsCount) box.appendChild(chRow({ id: c.uploadsId, title: "All uploads from " + c.title, count: c.uploadsCount, thumb: "" }, true));
+    else { var pv = document.createElement("p"); pv.className = "small"; pv.textContent = "No public videos found on this channel."; box.appendChild(pv); }
+    var prow = document.createElement("div"); prow.className = "row"; prow.style.alignItems = "center"; prow.style.marginTop = "6px";
+    var sub2 = document.createElement("h3"); sub2.className = "plGroupHead"; sub2.style.margin = "0"; sub2.textContent = "🎵 Playlists"; prow.appendChild(sub2);
+    if(chData.playlists.length){
+      var all = document.createElement("button"); all.type = "button"; all.textContent = "Import all playlists";
+      all.addEventListener("click", function(){
+        all.disabled = true; var i = 0, okCount = 0;
+        function step(){
+          if(i >= chData.playlists.length){ sfx("fanfare"); $("chMsg").textContent = "Imported " + okCount + " of " + chData.playlists.length + " playlists ✓ — find them under the YouTube header in Music playlists, A–Z."; all.disabled = false; refreshPlaylists(); renderChannel(); return; }
+          var pl = chData.playlists[i]; i++;
+          $("chMsg").textContent = "Importing “" + pl.title + "” (" + i + " of " + chData.playlists.length + ")…";
+          fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "import", url: "https://www.youtube.com/playlist?list=" + pl.id, h: HH.code || undefined }) })
+            .then(function(r){ return r.json(); })
+            .then(function(j){ if(j && !j.error){ okCount++; noteFreshPl({ slug: j.playlist, name: j.name, count: j.total, source: "youtube" }); } step(); })
+            .catch(function(){ step(); });
+        }
+        step();
+      });
+      prow.appendChild(all);
+    }
+    box.appendChild(prow);
+    if(!chData.playlists.length){
+      var pe = document.createElement("p"); pe.className = "small";
+      pe.textContent = "No public or unlisted playlists on this channel yet. Private playlists can't be seen from here — flip one to Unlisted in YouTube Studio, then open the channel again.";
+      box.appendChild(pe);
+    }
+    chData.playlists.forEach(function(pl){ box.appendChild(chRow(pl, false)); });
+  }
+  $("chGo").addEventListener("click", function(){
+    var v = $("chInput").value.trim(); if(!v){ $("chMsg").textContent = "Paste a channel link or @handle first."; return; }
+    try{ localStorage.setItem("vf-channel", v); }catch(e){}
+    $("chMsg").textContent = "Opening the channel…";
+    var param = v.indexOf("http") === 0 ? "url=" + encodeURIComponent(v) : "handle=" + encodeURIComponent(v);
+    fetch("/api/channel?" + param).then(function(r){ return r.json(); }).then(function(j){
+      if(!j || j.error){ $("chMsg").textContent = (j && (j.diag || j.error)) || "That channel could not be opened."; $("chBody").innerHTML = ""; return; }
+      chData = j; $("chMsg").textContent = ""; renderChannel();
+    }).catch(function(){ $("chMsg").textContent = "Could not reach YouTube — try again."; });
+  });
   var plChecked = new Set();
   function paintPlShare(){
     var btn = $("plShareSel"); if(!btn) return;
