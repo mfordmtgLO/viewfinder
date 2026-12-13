@@ -120,6 +120,7 @@
     <div class="row">
       <input id="q" type="search" placeholder="Describe the video — e.g. dachshund playing in snow" aria-label="Describe the video you want">
       <button id="searchBtn" class="gold" type="button">Search</button>
+      <button id="archBtn" type="button" style="display:none">🎵 Internet Archive</button>
     </div>
     <p class="small" id="msg"></p>
     <div class="row" id="resViewRow" style="display:none;margin-bottom:2px">
@@ -214,6 +215,7 @@
     $("modeSong").className = "modeBtn" + (k === "song" ? " on" : "");
     $("q").placeholder = k === "song" ? "Describe the song — e.g. upbeat 80s workout track" : "Describe the video — e.g. dachshund playing in snow";
     $("resViewRow").style.display = k === "song" ? "flex" : "none";
+    $("archBtn").style.display = k === "song" ? "" : "none";
     if(k === "song"){ paintResView(); renderResults(lastResults); }
     else { $("results").className = "rail"; }
   }
@@ -358,6 +360,21 @@
         if(j.videos.length) play(j.videos[0]);
       })
       .catch(function(){ msg("Search failed — check your connection and try again."); });
+  });
+  $("archBtn").addEventListener("click", function(){
+    var q = $("q").value.trim(); if(!q){ msg("Describe the song or album first."); return; }
+    msg("Searching the Internet Archive… albums and live shows can take a few seconds.");
+    $("archBtn").disabled = true;
+    fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: q, kind: "song", source: "archive" }) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        $("archBtn").disabled = false;
+        if(j.error){ msg("The Internet Archive search did not work this time — try again."); renderResults([]); return; }
+        msg(j.videos.length ? ("Found " + j.videos.length + " track" + (j.videos.length === 1 ? "" : "s") + " on the Internet Archive for “" + j.queryUsed + "”. Tap + Stable to keep the good ones.") : "Nothing on the Internet Archive matched that — try different words.");
+        renderResults(j.videos);
+        if(j.videos.length) play(j.videos[0]);
+      })
+      .catch(function(){ $("archBtn").disabled = false; msg("Internet Archive search failed — check your connection."); });
   });
   $("q").addEventListener("keydown", function(e){ if(e.key === "Enter"){ e.preventDefault(); $("searchBtn").click(); } });
   $("linkAdd").addEventListener("click", function(){
