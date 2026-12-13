@@ -128,6 +128,7 @@
       <button id="resCardsBtn" type="button" class="modeBtn on" style="padding:5px 10px;font-size:12.5px">▦ Cards</button>
       <button id="resTableBtn" type="button" class="modeBtn" style="padding:5px 10px;font-size:12.5px">☰ Table</button>
     </div>
+    <div id="albumBar"></div>
     <div class="rail" id="results"></div>
     <h2 style="margin-top:14px">Add by link</h2>
     <div class="row">
@@ -350,6 +351,7 @@
   }
   $("searchBtn").addEventListener("click", function(){
     var q = $("q").value.trim(); if(!q){ msg("Describe the video first."); return; }
+    $("albumBar").innerHTML = "";
     msg("Searching…");
     fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: q, kind: searchKind }) })
       .then(function(r){ return r.json(); })
@@ -361,6 +363,47 @@
       })
       .catch(function(){ msg("Search failed — check your connection and try again."); });
   });
+  function renderAlbumBar(videos){
+    var bar = $("albumBar"); bar.innerHTML = "";
+    var groups = {}, order = [];
+    (videos || []).forEach(function(v){
+      if(!v || v.provider !== "audio" || !v.id || !v.album) return;
+      if(!groups[v.id]){ groups[v.id] = { id: v.id, name: (v.albumArtist ? v.albumArtist + " - " : "") + v.album, count: 0 }; order.push(v.id); }
+      groups[v.id].count++;
+    });
+    order.forEach(function(id){
+      var g = groups[id];
+      if(g.count < 2) return;
+      var row = document.createElement("div"); row.className = "srow inline";
+      var t = document.createElement("div"); t.className = "t"; t.textContent = "💿 " + g.name + " · " + g.count + " tracks in these results"; row.appendChild(t);
+      var b = document.createElement("div"); b.className = "b";
+      var btn = document.createElement("button"); btn.type = "button"; btn.textContent = "Add album as new playlist";
+      btn.addEventListener("click", function(){ addAlbumAsPlaylist(g, btn); });
+      b.appendChild(btn); row.appendChild(b); bar.appendChild(row);
+    });
+  }
+  function addAlbumAsPlaylist(g, btn){
+    btn.disabled = true; btn.textContent = "Fetching the full album…";
+    fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source: "archive", albumId: g.id }) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if(!j || j.error || !j.songs || !j.songs.length){ msg("That album could not be fetched — try again."); btn.disabled = false; btn.textContent = "Add album as new playlist"; return; }
+        var name = j.name || g.name;
+        fetch(withH("/api/playlist")).then(function(r){ return r.json(); }).then(function(dir){
+          var taken = {}; ((dir && dir.playlists) || []).forEach(function(x){ taken[x.slug] = true; });
+          var base = slugifyLocal(name), slug = base, n = 2;
+          while(taken[slug]){ slug = base + "-" + n; n++; }
+          fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: slug, name: name, songs: j.songs, h: HH.code || undefined }) })
+            .then(function(r){ return r.json(); })
+            .then(function(res){
+              if(res && !res.error){ msg("Added the album as a new playlist: “" + name + "” — " + j.songs.length + " tracks. Find it under Your playlists."); refreshPlaylists(); btn.textContent = "✓ Album added"; }
+              else { msg("That album could not be saved as a playlist — try again."); btn.disabled = false; btn.textContent = "Add album as new playlist"; }
+            })
+            .catch(function(){ msg("That album could not be saved — check your connection."); btn.disabled = false; btn.textContent = "Add album as new playlist"; });
+        });
+      })
+      .catch(function(){ msg("That album could not be fetched — check your connection."); btn.disabled = false; btn.textContent = "Add album as new playlist"; });
+  }
   $("archBtn").addEventListener("click", function(){
     var q = $("q").value.trim(); if(!q){ msg("Describe the song or album first."); return; }
     msg("Searching the Internet Archive… albums and live shows can take a few seconds.");
@@ -372,6 +415,7 @@
         if(j.error){ msg("The Internet Archive search did not work this time — try again."); renderResults([]); return; }
         msg(j.videos.length ? ("Found " + j.videos.length + " track" + (j.videos.length === 1 ? "" : "s") + " on the Internet Archive for “" + j.queryUsed + "”. Tap + Stable to keep the good ones.") : "Nothing on the Internet Archive matched that — try different words.");
         renderResults(j.videos);
+        renderAlbumBar(j.videos);
         if(j.videos.length) play(j.videos[0]);
       })
       .catch(function(){ $("archBtn").disabled = false; msg("Internet Archive search failed — check your connection."); });
