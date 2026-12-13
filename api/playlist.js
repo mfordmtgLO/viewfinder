@@ -50,6 +50,12 @@ async function importYoutubePlaylist(url, ytKey) {
   const m = String(url || '').match(/[?&]list=([\w-]+)/);
   if (!m) return { error: 'That link has no YouTube playlist id (list=…) in it.' };
   if (!ytKey) return { error: 'no_youtube_key', diag: 'YOUTUBE_API_KEY is not set on this deployment yet.' };
+  let plTitle = '';
+  try {
+    const tr = await fetch('https://youtube.googleapis.com/youtube/v3/playlists?part=snippet&id=' + encodeURIComponent(m[1]) + '&key=' + encodeURIComponent(ytKey));
+    const tj = await tr.json();
+    plTitle = String((((tj.items || [])[0] || {}).snippet || {}).title || '').slice(0, 80);
+  } catch (e) {}
   const songs = [];
   let pageToken = '';
   while (songs.length < MAX_SONGS) {
@@ -70,7 +76,7 @@ async function importYoutubePlaylist(url, ytKey) {
     pageToken = j.nextPageToken || '';
     if (!pageToken) break;
   }
-  return { songs };
+  return { songs, title: plTitle };
 }
 
 export default async function handler(req, res) {
@@ -116,8 +122,13 @@ export default async function handler(req, res) {
     if (body.action === 'import') {
       const out = await importYoutubePlaylist(body.url, process.env.YOUTUBE_API_KEY);
       if (out.error) { res.status(200).json(out); return; }
-      const cur = await load(prefix, slug);
-      const data = { playlist: slug, name: name || cur.name || slug, updated: new Date().toISOString(), songs: out.songs.slice(0, MAX_SONGS) };
+      // No slug given (multi-import): derive a stable one from the list id
+      // so re-importing the same YouTube playlist refreshes it in place,
+      // and take the name from the playlist's own YouTube title.
+      const listId = (String(body.url || '').match(/[?&]list=([\w-]+)/) || [])[1] || '';
+      const useSlug = body.slug ? slug : ('yt-' + listId.slice(0, 12).toLowerCase());
+      const cur = await load(prefix, useSlug);
+      const data = { playlist: useSlug, name: name || out.title || cur.name || useSlug, updated: new Date().toISOString(), songs: out.songs.slice(0, MAX_SONGS) };
       const stored = await saveWithIndex(prefix, data);
       res.status(200).json({ ...data, total: data.songs.length, stored });
       return;
