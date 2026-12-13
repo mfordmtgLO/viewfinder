@@ -29,13 +29,25 @@ async function refineQuery(q) {
 // result item (a single, an album, a live show) is expanded into its
 // tracks, capped so one search stays one screenful.
 async function archiveSearch(terms) {
-  const safe = String(terms).replace(/[()":\\]/g, ' ').replace(/\s+/g, ' ').trim();
-  const q = '(title:(' + safe + ') OR creator:(' + safe + ')) AND mediatype:audio';
+  const q = '(' + terms + ') AND mediatype:audio';
   const u = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent(q)
-    + '&fl[]=identifier&fl[]=title&fl[]=creator&rows=8&sort[]=downloads+desc&output=json';
+    + '&fl[]=identifier&fl[]=title&fl[]=creator&rows=12&output=json';
   const r = await fetch(u);
   const j = await r.json();
-  const docs = ((j.response || {}).docs || []);
+  // Relevance gate: the archive's loose text match lets popular items in
+  // on a passing mention (a podcast outranked the Grateful Dead on
+  // downloads). Keep only items whose title or artist actually carries
+  // the search words — an artist match counts double.
+  const words = String(terms).toLowerCase().split(/\s+/).filter(w => w.length >= 3);
+  const docs = ((j.response || {}).docs || []).filter(d => {
+    if (!d || !d.identifier) return false;
+    if (!words.length) return true;
+    const title = String(d.title || '').toLowerCase();
+    const creator = String(Array.isArray(d.creator) ? d.creator.join(' ') : (d.creator || '')).toLowerCase();
+    let score = 0;
+    for (const w of words) { if (creator.includes(w)) score += 2; if (title.includes(w)) score += 1; }
+    return score >= 2;
+  }).slice(0, 8);
   const out = [];
   for (const d of docs) {
     if (out.length >= 24) break;
