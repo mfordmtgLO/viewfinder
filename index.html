@@ -51,7 +51,7 @@
 </head>
 <body>
 <header>
-  <img src="/tree-logo.png" alt="Viewfinder tree logo" style="width:64px;height:64px;border-radius:14px;display:block;margin-bottom:8px">
+  <img class="logoTap" src="/tree-logo.png" alt="Viewfinder tree logo" title="Tap to see the full logo" style="width:64px;height:64px;border-radius:14px;display:block;margin-bottom:8px;cursor:pointer">
   <h1>🔭 Viewfinder</h1>
   <p class="sub">Describe a video, get 20, keep your picks in a stable — then serve them to any of your own players.</p>
   <p id="hdrWelcome" style="color:#c9a227;font-weight:700;margin:6px 0 0;font-size:15px"></p>
@@ -393,6 +393,20 @@
   initHousehold();
   endpoints(); loadStable();
   if("serviceWorker" in navigator){ navigator.serviceWorker.register("/sw.js").catch(function(){}); }
+</script>
+<div id="logoPop" style="display:none;position:fixed;inset:0;background:rgba(8,10,14,.94);z-index:300;align-items:center;justify-content:center;flex-direction:column;gap:12px;padding:18px">
+  <img src="/tree-logo-full.jpg" alt="Viewfinder tree logo, full size" style="max-width:94vw;max-height:86vh;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.5)">
+  <div style="color:#fff;font-weight:700;font-size:.95rem">Tap anywhere to close</div>
+</div>
+<script>
+(function(){
+  var pop=document.getElementById('logoPop');
+  if(!pop) return;
+  document.querySelectorAll('.logoTap').forEach(function(img){
+    img.addEventListener('click',function(){ pop.style.display='flex'; });
+  });
+  pop.addEventListener('click',function(){ pop.style.display='none'; });
+})();
 </script>
 </body>
 </html>
