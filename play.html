@@ -37,6 +37,17 @@
   .vcard{flex:0 0 150px;background:#17181d;border:1px solid #333;border-radius:10px;overflow:hidden;cursor:pointer;text-align:left;color:#f2f0e9;padding:0}
   .vcard img{width:100%;height:84px;object-fit:cover;display:block;background:#000}
   .vcard span{display:block;font-size:12px;line-height:1.35;padding:6px 8px}
+  #plEditBar{display:none;padding:8px 12px 0;gap:10px;flex-wrap:wrap;align-items:center}
+  #plEditBar label{font-size:14px;display:flex;align-items:center;gap:6px}
+  #plEditBar input[type=checkbox]{width:20px;height:20px;accent-color:#c9a227}
+  #plEditBar button{background:#2a2e3c;color:#f2f0e9;border:1px solid #454b5e;border-radius:9px;padding:8px 12px;font-size:14px;cursor:pointer}
+  #plEditBar button:disabled{opacity:.45}
+  .vrow{display:flex;align-items:center;gap:9px;background:#17181d;border:1px solid #333;border-radius:10px;padding:7px 9px;text-align:left}
+  .vrow img{width:54px;height:54px;object-fit:cover;border-radius:6px;background:#000;flex:none}
+  .vrow .vt{flex:1;font-size:13.5px;line-height:1.35;min-width:0;cursor:pointer}
+  .vrow .grip{flex:none;font-size:20px;line-height:1;color:#a7a294;padding:10px 4px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+  .vrow input[type=checkbox]{flex:none;width:22px;height:22px;accent-color:#c9a227}
+  .vrow.dragging{opacity:.9;box-shadow:0 10px 28px rgba(0,0,0,.65);position:relative;z-index:5;background:#222635}
 </style>
 </head>
 <body>
@@ -55,6 +66,11 @@
   <button id="plView" type="button">☰ List view</button>
   <button id="plShuffle" type="button">🔀 Shuffle play</button>
   <span id="plCount" style="color:#a7a294;font-size:13px"></span>
+</div>
+<div id="plEditBar">
+  <label><input type="checkbox" id="plSelAll"> Select all shown</label>
+  <button id="plDelSel" type="button" disabled>Delete selected</button>
+  <span id="plEditMsg" style="color:#a7a294;font-size:13px"></span>
 </div>
 <div class="wall" id="wall"></div>
 <div class="rail" id="rail"></div>
@@ -110,12 +126,86 @@
       else if(sortMode === "artist") viewSongs.sort(function(a, b){ return artistOf(a.title).localeCompare(artistOf(b.title)) || String(a.title).localeCompare(String(b.title)); });
       else if(sortMode === "newest") viewSongs.reverse();
       document.getElementById("wall").className = "wall" + (viewMode === "list" ? " list" : "");
+      document.getElementById("plEditBar").style.display = viewMode === "list" ? "flex" : "none";
       document.getElementById("plView").textContent = viewMode === "list" ? "▦ Grid view" : "☰ List view";
       renderWall();
+    }
+    var checked = new Set();
+    var plDisplayName = playlist;
+    function editMsg(t){ document.getElementById("plEditMsg").textContent = t || ""; }
+    function paintSel(){
+      var n = checked.size;
+      var btn = document.getElementById("plDelSel");
+      btn.disabled = n === 0;
+      btn.textContent = n ? ("Delete selected (" + n + ")") : "Delete selected";
+      var all = document.getElementById("plSelAll");
+      all.checked = viewSongs.length > 0 && viewSongs.every(function(v){ return checked.has(v); });
+    }
+    function saveSongs(note){
+      fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: playlist, name: plDisplayName, songs: allSongs, h: hh || undefined }) })
+        .then(function(r){ return r.json(); })
+        .then(function(j){ editMsg(j && j.stored === false ? "Saved on this device only — storage is not connected." : (note || "Saved.")); })
+        .catch(function(){ editMsg("Could not save — check your connection."); });
+    }
+    function attachDrag(row, grip, v){
+      grip.addEventListener("pointerdown", function(e){
+        var f = document.getElementById("plFilter").value.trim();
+        if(sortMode !== "order" || f){ editMsg("To rearrange: set Sort to “playlist order” and clear the filter first."); return; }
+        e.preventDefault();
+        var wallEl = document.getElementById("wall");
+        var rows = Array.prototype.slice.call(wallEl.children);
+        var startIdx = rows.indexOf(row);
+        if(startIdx < 0) return;
+        var step = row.offsetHeight + 10;
+        var startY = e.clientY, dy = 0, done = false;
+        row.classList.add("dragging");
+        try { grip.setPointerCapture(e.pointerId); } catch(err){}
+        function mv(ev){
+          dy = ev.clientY - startY;
+          var maxUp = -startIdx * step, maxDn = (rows.length - 1 - startIdx) * step;
+          if(dy < maxUp) dy = maxUp; if(dy > maxDn) dy = maxDn;
+          row.style.transform = "translateY(" + dy + "px)";
+        }
+        function up(){
+          if(done) return; done = true;
+          grip.removeEventListener("pointermove", mv);
+          grip.removeEventListener("pointerup", up);
+          grip.removeEventListener("pointercancel", up);
+          row.classList.remove("dragging"); row.style.transform = "";
+          var target = startIdx + Math.round(dy / step);
+          if(target < 0) target = 0; if(target > allSongs.length - 1) target = allSongs.length - 1;
+          if(target !== startIdx){
+            var moved = allSongs.splice(startIdx, 1)[0];
+            allSongs.splice(target, 0, moved);
+            saveSongs("Order saved.");
+          }
+          applyView();
+        }
+        grip.addEventListener("pointermove", mv);
+        grip.addEventListener("pointerup", up);
+        grip.addEventListener("pointercancel", up);
+      });
     }
     function renderWall(){
       var wall = document.getElementById("wall"); wall.innerHTML = "";
       document.getElementById("plCount").textContent = viewSongs.length + " of " + allSongs.length + " songs";
+      if(viewMode === "list"){
+        viewSongs.forEach(function(v, i){
+          var row = document.createElement("div"); row.className = "vrow";
+          var grip = document.createElement("span"); grip.className = "grip"; grip.textContent = "≡"; grip.setAttribute("aria-label", "Drag to rearrange"); row.appendChild(grip);
+          var cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = checked.has(v); cb.setAttribute("aria-label", "Select song to delete");
+          cb.addEventListener("change", function(){ if(cb.checked) checked.add(v); else checked.delete(v); paintSel(); });
+          row.appendChild(cb);
+          if(v.cover || v.thumb){ var im = document.createElement("img"); im.src = v.cover || v.thumb; im.alt = ""; row.appendChild(im); }
+          var sp = document.createElement("span"); sp.className = "vt"; sp.textContent = v.title;
+          sp.addEventListener("click", function(){ queue = viewSongs.slice(); queueIdx = i; setVideo(v); });
+          row.appendChild(sp);
+          attachDrag(row, grip, v);
+          wall.appendChild(row);
+        });
+        paintSel();
+        return;
+      }
       viewSongs.forEach(function(v, i){
         var b = document.createElement("button"); b.type = "button"; b.className = "vcard";
         if(v.cover || v.thumb){ var im = document.createElement("img"); im.src = v.cover || v.thumb; im.alt = ""; b.appendChild(im); }
@@ -126,6 +216,7 @@
     }
     fetch(withH("/api/playlist/" + encodeURIComponent(playlist) + "?full=1")).then(function(r){ return r.json(); }).then(function(j){
       allSongs = j.songs || [];
+      plDisplayName = j.name || playlist;
       document.getElementById("title").textContent = allSongs.length ? ("Playlist: " + (j.name || playlist)) : "This playlist is empty.";
       var sel = document.getElementById("plSort"); sel.value = sortMode; if(sel.value !== sortMode) sel.value = "order";
       applyView();
@@ -133,6 +224,19 @@
     document.getElementById("plFilter").addEventListener("input", applyView);
     document.getElementById("plSort").addEventListener("change", function(){ sortMode = this.value; savePrefs(); applyView(); });
     document.getElementById("plView").addEventListener("click", function(){ viewMode = viewMode === "list" ? "grid" : "list"; savePrefs(); applyView(); });
+    document.getElementById("plSelAll").addEventListener("change", function(){
+      var on = this.checked;
+      viewSongs.forEach(function(v){ if(on) checked.add(v); else checked.delete(v); });
+      applyView();
+    });
+    document.getElementById("plDelSel").addEventListener("click", function(){
+      var n = checked.size; if(!n) return;
+      if(!window.confirm("Delete " + n + " song" + (n === 1 ? "" : "s") + " from this playlist?")) return;
+      allSongs = allSongs.filter(function(v){ return !checked.has(v); });
+      checked.clear();
+      saveSongs("Deleted. " + allSongs.length + " songs left in this playlist.");
+      applyView();
+    });
     document.getElementById("plShuffle").addEventListener("click", function(){
       if(!allSongs.length) return;
       queue = allSongs.slice();
