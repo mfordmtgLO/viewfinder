@@ -48,6 +48,12 @@
   .modeBtn.on{background:#c9a227;border-color:#c9a227;color:#17181d;font-weight:600}
   .small{color:#a7a294;font-size:13px;line-height:1.5}
   code{background:#12141a;border:1px solid #333845;border-radius:6px;padding:1px 6px;font-size:12.5px;word-break:break-all}
+  #shareSheet{display:none;position:fixed;inset:0;background:rgba(8,10,14,.72);z-index:290;align-items:flex-end;justify-content:center}
+  #shareSheet .ssCard{background:#1e212b;border:1px solid #333845;border-radius:16px 16px 0 0;padding:16px;width:100%;max-width:560px;max-height:86vh;overflow-y:auto}
+  .chip{display:inline-block;background:#2a2e3c;border:1px solid #454b5e;border-radius:999px;padding:2px 9px;font-size:12px;color:#f2f0e9}
+  .inboxItem{border:1px solid #333845;border-radius:10px;padding:9px;margin:8px 0;background:#12141a}
+  .inboxItem .t{font-size:14px;line-height:1.35}
+  .plChk{width:22px;height:22px;accent-color:#c9a227;flex:none}
   #msg{min-height:20px}
 </style>
 </head>
@@ -127,6 +133,12 @@
   </section>
 
   <section class="card">
+    <h2>📥 Shared with me</h2>
+    <p class="small" style="margin-top:0">Songs and playlists other Viewfinder users share with you land here. Adopt what you like into your own stable and playlists — the rest can be dismissed.</p>
+    <div id="inboxList"><p class="small">Nothing shared with you yet.</p></div>
+  </section>
+
+  <section class="card" id="playlistCard">
     <h2>🎵 Music playlists</h2>
     <p class="small" style="margin-top:0">Playlists are the big collections — up to 5,000 songs each, as many playlists as you like. The fastest way to fill one: import a whole YouTube playlist by link.</p>
     <div class="row">
@@ -147,6 +159,21 @@
       Playlist player: <code id="epPlaylistPlay"></code></p>
   </section>
 </main>
+<div id="shareSheet">
+  <div class="ssCard">
+    <h3 style="margin:0 0 6px">Share</h3>
+    <p class="small" id="ssWhat" style="margin:0 0 8px"></p>
+    <code id="ssLink" style="display:block;margin-bottom:10px"></code>
+    <div class="row">
+      <button id="ssCopy" type="button">Copy link</button>
+      <button id="ssNative" type="button">↗ Share…</button>
+      <button id="ssText" type="button">Text it</button>
+      <button id="ssEmail" type="button">Email it</button>
+      <button id="ssClose" type="button">Done</button>
+    </div>
+    <p class="small" style="margin:8px 0 0">Whoever opens the link gets this in their “Shared with me” — they adopt what they like into their own stable and playlists.</p>
+  </div>
+</div>
 <script>
   var stable = [];
   var HH = { code: "", people: [] };
@@ -248,6 +275,7 @@
       function btn(label, fn){ var x = document.createElement("button"); x.type = "button"; x.textContent = label; x.addEventListener("click", function(){ fn(x); }); b.appendChild(x); return x; }
       btn("▶ Play", function(){ play(v); });
       btn("Send →", function(){ sendTo(v); });
+      btn("Share", function(){ openShare([v], []); });
       btn("Copy link", function(x){ copyText(v.watch || v.url, x); });
       btn("Copy embed", function(x){ copyText(v.embed || "", x); });
       if(v.id) btn("Copy ID", function(x){ copyText(v.id, x); });
@@ -339,17 +367,50 @@
       .catch(function(){ $("plMsg").textContent = "Could not add — check your connection and try again."; });
   });
   $("plOpen").addEventListener("click", function(){ window.open(playUrl("playlist=" + encodeURIComponent(plSlug())) || ("/play/playlist/" + encodeURIComponent(plSlug())), "_blank", "noopener"); });
+  var plChecked = new Set();
+  function paintPlShare(){
+    var btn = $("plShareSel"); if(!btn) return;
+    var n = plChecked.size;
+    btn.disabled = n === 0;
+    btn.textContent = n ? ("Share selected playlists (" + n + ")") : "Share selected playlists";
+  }
+  function fetchPlaylistFull(slug){
+    return fetch(withH("/api/playlist/" + encodeURIComponent(slug) + "?full=1")).then(function(r){ return r.json(); });
+  }
+  function shareSelectedPlaylists(){
+    var slugs = Array.from(plChecked); if(!slugs.length) return;
+    msg("Preparing your share link…");
+    Promise.all(slugs.map(function(s){ return fetchPlaylistFull(s); })).then(function(fulls){
+      var pls = fulls.filter(function(j){ return j && j.songs; }).map(function(j){ return { name: j.name || j.playlist, songs: j.songs }; });
+      if(!pls.length){ msg("Those playlists could not be read — try again."); return; }
+      openShare([], pls);
+    }).catch(function(){ msg("Those playlists could not be read — check your connection."); });
+  }
   function refreshPlaylists(){
     fetch(withH("/api/playlist")).then(function(r){ return r.json(); }).then(function(j){
       var box = $("plList"); box.innerHTML = "";
       var list = (j && j.playlists) || [];
       if(!list.length){ box.innerHTML = "<p class=\"small\">No playlists yet — import one above and it will live here by name.</p>"; return; }
       var h = document.createElement("p"); h.className = "small"; h.textContent = "Your playlists:"; box.appendChild(h);
+      var bar = document.createElement("div"); bar.className = "row"; bar.style.margin = "2px 0 4px";
+      var sb = document.createElement("button"); sb.type = "button"; sb.id = "plShareSel"; sb.textContent = "Share selected playlists"; sb.disabled = true;
+      sb.addEventListener("click", shareSelectedPlaylists);
+      bar.appendChild(sb); box.appendChild(bar);
       list.forEach(function(p){
         var row = document.createElement("div"); row.className = "srow";
+        var chk = document.createElement("input"); chk.type = "checkbox"; chk.className = "plChk"; chk.checked = plChecked.has(p.slug); chk.setAttribute("aria-label", "Select playlist to share");
+        chk.addEventListener("change", function(){ if(chk.checked) plChecked.add(p.slug); else plChecked.delete(p.slug); paintPlShare(); });
+        row.appendChild(chk);
         var t = document.createElement("div"); t.className = "t"; t.textContent = p.name + " · " + p.count + " songs"; row.appendChild(t);
         var b = document.createElement("div"); b.className = "b";
         function btn(label, fn){ var x = document.createElement("button"); x.type = "button"; x.textContent = label; x.addEventListener("click", fn); b.appendChild(x); }
+        btn("Share", function(){
+          msg("Preparing your share link…");
+          fetchPlaylistFull(p.slug).then(function(j){
+            if(j && j.songs) openShare([], [{ name: j.name || p.name, songs: j.songs }]);
+            else msg("That playlist could not be read — try again.");
+          }).catch(function(){ msg("That playlist could not be read — check your connection."); });
+        });
         btn("Open", function(){ $("plSlug").value = p.slug; $("plName").value = p.name; plEndpoints(); });
         btn("▶ Player", function(){ window.open(playUrl("playlist=" + encodeURIComponent(p.slug)) || ("/play/playlist/" + encodeURIComponent(p.slug)), "_blank", "noopener"); });
         btn("Rename", function(){
@@ -365,6 +426,7 @@
         });
         row.appendChild(b); box.appendChild(row);
       });
+      paintPlShare();
     }).catch(function(){});
   }
   refreshPlaylists();
@@ -374,6 +436,125 @@
   $("loadStable").addEventListener("click", loadStable);
   $("slug").addEventListener("change", loadStable);
   $("channel").addEventListener("change", endpoints);
+  // ---------- Sharing (Foodie-Friends-style: link delivers, inbox queues, adopt what you like) ----------
+  var shareLink = "";
+  function shareFrom(){ return HH.people.length ? HH.people.join(" & ") : "A Viewfinder user"; }
+  function describeShare(songs, playlists){
+    var parts = [];
+    if(songs.length === 1) parts.push("1 song — " + songs[0].title);
+    else if(songs.length) parts.push(songs.length + " songs");
+    (playlists || []).forEach(function(p){ parts.push("playlist “" + p.name + "” (" + p.songs.length + " songs)"); });
+    return parts.join(" · ");
+  }
+  function openShare(songs, playlists){
+    songs = songs || []; playlists = playlists || [];
+    msg("Preparing your share link…");
+    fetch("/api/share", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create", from: shareFrom(), songs: songs, playlists: playlists }) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if(!j || !j.id){ msg("That share could not be created — try again."); return; }
+        shareLink = location.origin + "/?share=" + j.id;
+        $("ssWhat").textContent = describeShare(songs, playlists);
+        $("ssLink").textContent = shareLink;
+        $("shareSheet").style.display = "flex";
+        msg(j.stored === false ? "Share made, but storage is not connected — the link will not work yet." : "Your share link is ready — copy it, text it, or email it.");
+      })
+      .catch(function(){ msg("That share could not be created — check your connection."); });
+  }
+  $("ssClose").addEventListener("click", function(){ $("shareSheet").style.display = "none"; });
+  $("shareSheet").addEventListener("click", function(e){ if(e.target === $("shareSheet")) $("shareSheet").style.display = "none"; });
+  $("ssCopy").addEventListener("click", function(){ copyText(shareLink, $("ssCopy")); });
+  $("ssNative").addEventListener("click", function(){
+    if(navigator.share){ navigator.share({ title: "Viewfinder share", text: "Shared with you from Viewfinder: " + $("ssWhat").textContent, url: shareLink }).catch(function(){}); }
+    else { copyText(shareLink, $("ssNative")); msg("Share link copied — paste it wherever you like."); }
+  });
+  $("ssText").addEventListener("click", function(){
+    location.href = "sms:?&body=" + encodeURIComponent("Shared with you from Viewfinder: " + $("ssWhat").textContent + " — open this link and it lands in your Shared with me: " + shareLink);
+  });
+  $("ssEmail").addEventListener("click", function(){
+    location.href = "mailto:?subject=" + encodeURIComponent("Viewfinder share from " + shareFrom()) + "&body=" + encodeURIComponent("Shared with you from Viewfinder: " + $("ssWhat").textContent + "\n\nOpen this link and it lands in your Shared with me queue in Viewfinder:\n" + shareLink);
+  });
+  var inboxItems = [];
+  function loadInbox(){
+    fetch(withH("/api/share?inbox=1")).then(function(r){ return r.json(); }).then(function(j){
+      inboxItems = (j && j.items) || [];
+      renderInbox();
+    }).catch(function(){});
+  }
+  function inboxState(id, adopted, dismissed){
+    var body = { action: "inbox-state", h: HH.code || undefined, id: id };
+    if(adopted) body.adopted = adopted;
+    if(dismissed) body.dismissed = true;
+    fetch("/api/share", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(function(){});
+  }
+  function slugifyLocal(s){ return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "playlist"; }
+  function adoptPlaylist(p, done){
+    fetch(withH("/api/playlist")).then(function(r){ return r.json(); }).then(function(j){
+      var taken = {}; ((j && j.playlists) || []).forEach(function(x){ taken[x.slug] = true; });
+      var base = slugifyLocal(p.name), slug = base, n = 2;
+      while(taken[slug]){ slug = base + "-" + n; n++; }
+      fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: slug, name: p.name, songs: p.songs, h: HH.code || undefined }) })
+        .then(function(r){ return r.json(); })
+        .then(function(j){ if(j && !j.error){ msg("Adopted playlist “" + p.name + "” — find it under Your playlists."); refreshPlaylists(); done(true); } else done(false); })
+        .catch(function(){ done(false); });
+    }).catch(function(){ done(false); });
+  }
+  function renderInbox(){
+    var box = $("inboxList"); box.innerHTML = "";
+    if(!inboxItems.length){ box.innerHTML = "<p class=\"small\">Nothing shared with you yet.</p>"; return; }
+    inboxItems.forEach(function(it){
+      var e = it.entry, pkg = it.pkg, adopted = new Set(e.adopted || []);
+      var wrap = document.createElement("div"); wrap.className = "inboxItem";
+      var head = document.createElement("div"); head.className = "row";
+      var chip = document.createElement("span"); chip.className = "chip";
+      chip.textContent = (pkg.playlists.length && pkg.songs.length) ? "Songs + playlists" : pkg.playlists.length ? (pkg.playlists.length === 1 ? "Playlist" : pkg.playlists.length + " playlists") : (pkg.songs.length === 1 ? "Song" : pkg.songs.length + " songs");
+      head.appendChild(chip);
+      var from = document.createElement("span"); from.className = "small"; from.textContent = "from " + pkg.from + (pkg.created ? (" · " + String(pkg.created).slice(0, 10)) : ""); head.appendChild(from);
+      var dis = document.createElement("button"); dis.type = "button"; dis.textContent = "Dismiss"; dis.style.padding = "5px 10px"; dis.style.fontSize = "12.5px";
+      dis.addEventListener("click", function(){ inboxState(e.id, null, true); inboxItems = inboxItems.filter(function(x){ return x.entry.id !== e.id; }); renderInbox(); });
+      head.appendChild(dis); wrap.appendChild(head);
+      function markAdopted(key, btn, label){ adopted.add(key); inboxState(e.id, Array.from(adopted), null); btn.textContent = label; btn.disabled = true; }
+      pkg.songs.forEach(function(v, i){
+        var key = "s" + i;
+        var row = document.createElement("div"); row.className = "srow inline";
+        var t = document.createElement("div"); t.className = "t"; t.textContent = v.title; row.appendChild(t);
+        var b = document.createElement("div"); b.className = "b";
+        var ad = document.createElement("button"); ad.type = "button"; ad.textContent = adopted.has(key) ? "✓ In your stable" : "→ My stable"; ad.disabled = adopted.has(key);
+        ad.addEventListener("click", function(){
+          if(stable.length >= 20){ msg("Your stable is full — 20 is the max. Remove one first, then adopt."); return; }
+          stable.push(v); saveStable(); markAdopted(key, ad, "✓ In your stable");
+        });
+        b.appendChild(ad); row.appendChild(b); wrap.appendChild(row);
+      });
+      pkg.playlists.forEach(function(p, i){
+        var key = "p" + i;
+        var row = document.createElement("div"); row.className = "srow inline";
+        var t = document.createElement("div"); t.className = "t"; t.textContent = "🎵 " + p.name + " · " + p.songs.length + " songs"; row.appendChild(t);
+        var b = document.createElement("div"); b.className = "b";
+        var ad = document.createElement("button"); ad.type = "button"; ad.textContent = adopted.has(key) ? "✓ Adopted" : "Adopt playlist"; ad.disabled = adopted.has(key);
+        ad.addEventListener("click", function(){
+          ad.disabled = true; ad.textContent = "Adopting…";
+          adoptPlaylist(p, function(ok){ if(ok) markAdopted(key, ad, "✓ Adopted"); else { ad.disabled = false; ad.textContent = "Adopt playlist"; msg("That playlist could not be adopted — try again."); } });
+        });
+        b.appendChild(ad); row.appendChild(b); wrap.appendChild(row);
+      });
+      box.appendChild(wrap);
+    });
+  }
+  function initShare(){
+    var params = new URLSearchParams(location.search);
+    var sid = params.get("share");
+    if(!sid){ loadInbox(); return; }
+    fetch("/api/share", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "inbox-add", h: HH.code || undefined, id: sid }) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if(j && j.ok) msg("A share from " + (j.pkg ? j.pkg.from : "a Viewfinder user") + " was added to your Shared with me.");
+        else msg("That share link could not be opened — it may have been mistyped.");
+        loadInbox();
+        try { $("inboxList").scrollIntoView({ behavior: "smooth", block: "center" }); } catch(e){}
+      })
+      .catch(function(){ loadInbox(); });
+  }
   // ---------- Household setup (same pattern as MyMealPlanner) ----------
   function applyHousehold(code, people){
     HH.code = code; HH.people = people || [];
@@ -383,7 +564,7 @@
     $("hhBar").style.display = "block";
     $("setupCard").style.display = "none";
     try { history.replaceState(null, "", "/?h=" + encodeURIComponent(code)); } catch(e){}
-    endpoints(); plEndpoints(); loadStable(); refreshPlaylists();
+    endpoints(); plEndpoints(); loadStable(); refreshPlaylists(); loadInbox();
   }
   function initHousehold(){
     var params = new URLSearchParams(location.search);
@@ -436,6 +617,7 @@
     location.href = location.pathname;
   });
   initHousehold();
+  initShare();
   endpoints(); loadStable();
   if("serviceWorker" in navigator){ navigator.serviceWorker.register("/sw.js").catch(function(){}); }
 </script>
