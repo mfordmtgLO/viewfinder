@@ -24,11 +24,65 @@ async function refineQuery(q) {
   return q;
 }
 
+// Internet Archive (archive.org) audio: songs and albums, streamed as
+// plain mp3 files — the app's "audio" provider. Search is keyless; each
+// result item (a single, an album, a live show) is expanded into its
+// tracks, capped so one search stays one screenful.
+async function archiveSearch(terms) {
+  const q = '(' + terms + ') AND mediatype:audio';
+  const u = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent(q)
+    + '&fl[]=identifier&fl[]=title&fl[]=creator&rows=8&sort[]=downloads+desc&output=json';
+  const r = await fetch(u);
+  const j = await r.json();
+  const docs = ((j.response || {}).docs || []);
+  const out = [];
+  for (const d of docs) {
+    if (out.length >= 24) break;
+    if (!d || !d.identifier) continue;
+    try {
+      const mr = await fetch('https://archive.org/metadata/' + encodeURIComponent(d.identifier));
+      const mj = await mr.json();
+      const files = (mj.files || []).filter(f => f && /\.mp3$/i.test(f.name || '') && /mp3/i.test(f.format || ''));
+      files.sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }));
+      if (!files.length) continue;
+      const itemTitle = String(d.title || d.identifier).slice(0, 120);
+      const creator = d.creator ? String(Array.isArray(d.creator) ? d.creator[0] : d.creator).slice(0, 80) : '';
+      const img = 'https://archive.org/services/img/' + d.identifier;
+      for (const f of files) {
+        if (out.length >= 24) break;
+        const track = String(f.title || '').trim();
+        const title = files.length > 1
+          ? (creator ? creator + ' - ' : '') + itemTitle + ' — ' + (track || String(f.name).replace(/\.mp3$/i, ''))
+          : (track || itemTitle);
+        out.push({
+          title: String(title).slice(0, 200),
+          provider: 'audio', kind: 'song', id: d.identifier,
+          watch: 'https://archive.org/details/' + d.identifier,
+          embed: null,
+          url: 'https://archive.org/download/' + d.identifier + '/' + encodeURIComponent(f.name),
+          thumb: img, cover: img,
+        });
+      }
+    } catch (e) { /* skip an item that will not resolve */ }
+  }
+  return out;
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') { res.status(405).json({ error: 'POST only' }); return; }
   const q = String((req.body && req.body.q) || '').trim().slice(0, 300);
   const kind = (req.body && req.body.kind) === 'song' ? 'song' : 'video';
   if (!q) { res.status(400).json({ error: 'Describe the video you want first.' }); return; }
+  if ((req.body && req.body.source) === 'archive') {
+    const queryUsed = await refineQuery(q);
+    try {
+      const videos = await archiveSearch(queryUsed);
+      res.status(200).json({ queryUsed, videos });
+    } catch (e) {
+      res.status(200).json({ error: 'archive_error', diag: String(e && e.message || e), queryUsed, videos: [] });
+    }
+    return;
+  }
   const ytKey = process.env.YOUTUBE_API_KEY;
   if (!ytKey) { res.status(200).json({ error: 'no_youtube_key', diag: 'YOUTUBE_API_KEY is not set on this deployment yet.', videos: [] }); return; }
   const queryUsed = await refineQuery(kind === 'song' ? q + ' (song — official audio)' : q);
