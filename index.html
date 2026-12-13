@@ -81,6 +81,20 @@
   html.light .chip{background:#FFFDF6;border-color:#E4DCC6;color:#1C2733}
   html.light .inboxItem{background:#FFFDF6;border-color:#E4DCC6}
   html.light .plChk{accent-color:#E8B33C}
+  /* Swipe tabs + pinned tab bar */
+  #tabBar{position:sticky;top:0;z-index:60;display:flex;gap:8px;align-items:center;overflow-x:auto;padding:10px 2px;background:#14161c;scrollbar-width:none}
+  #tabBar::-webkit-scrollbar{display:none}
+  html.light #tabBar{background:#F7F1DE}
+  .tabBtn{flex:0 0 auto;border-radius:999px;padding:9px 15px;font-weight:700;cursor:pointer}
+  .tabBtn.on{background:#c9a227;color:#231a00;border-color:#c9a227}
+  .tabUtil{flex:0 0 auto;margin-left:auto;display:flex;gap:6px}
+  .tabUtil button{padding:6px 10px;font-size:12.5px}
+  section.card[data-tab]{display:none}
+  section.card[data-tab].tabOn{display:block}
+  #plListYt, #plList{max-height:34vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+  #chBody{max-height:52vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+  #stableList{max-height:44vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+  #chSaved{display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch}
 </style>
 </head>
 <body>
@@ -95,9 +109,15 @@
     <button id="shareHhBtn" type="button" style="padding:4px 10px;font-size:12.5px">↗ Share my household</button>
     <button id="switchBtn" type="button" style="padding:4px 10px;font-size:12.5px">Switch household</button>
   </p>
-  <p style="margin:8px 0 0"><button id="themeBtn" type="button" style="padding:6px 12px;font-size:13px">☀️ Light mode</button> <button id="sfxBtn" type="button" style="padding:6px 12px;font-size:13px">🔔 Sounds: On</button></p>
 </header>
 <main>
+  <nav id="tabBar" aria-label="Sections">
+    <button type="button" class="tabBtn on" data-tab="watch">▶ Watch</button>
+    <button type="button" class="tabBtn" data-tab="find">🔍 Find</button>
+    <button type="button" class="tabBtn" data-tab="playlists">🎵 Playlists</button>
+    <button type="button" class="tabBtn" data-tab="shared">📥 Shared</button>
+    <span class="tabUtil"><button id="sfxBtn" type="button">🔔 Sounds: On</button><button id="themeBtn" type="button">☀️ Light mode</button></span>
+  </nav>
   <section class="card" id="setupCard" style="display:none">
     <h2>Set up your Fetch Player</h2>
     <p class="small" style="margin-top:0">Type your name and the app makes your household — your own stables and playlists, under your own code. Add a second name if you share it. “Share this app” sends a fresh setup link for someone new; “Share my household” brings someone into this household.</p>
@@ -112,7 +132,7 @@
     </div>
     <p class="small" id="suMsg"></p>
   </section>
-  <section class="card" id="viewerCard">
+  <section class="card" id="viewerCard" data-tab="watch">
     <div class="coverBox" id="coverBox"><img id="coverImg" alt="Album cover"></div>
     <div class="playerWrap" id="playerWrap"><iframe id="player" title="Fetch Player" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
     <audio id="audioPlayer" controls></audio>
@@ -129,7 +149,7 @@
     </div>
   </section>
 
-  <section class="card" id="pinCard">
+  <section class="card" id="pinCard" data-tab="watch">
     <h2>🎤 Ask Pin</h2>
     <p class="small" style="margin-top:0">Pin fetches your music by voice. Try: “Load my Greta playlist”, “Shuffle Heart”, “Who has the song Age of Man?”, “Play my favorites.”</p>
     <div class="row">
@@ -142,12 +162,12 @@
     <p class="small" id="pinSay" style="min-height:1.2em;margin-bottom:0"></p>
   </section>
 
-  <section class="card" id="recentCard" style="display:none">
+  <section class="card" id="recentCard" style="display:none" data-tab="watch">
     <h2>🕘 Recently played</h2>
     <div class="rail" id="recentRow"></div>
   </section>
 
-  <section class="card">
+  <section class="card" id="findCard" data-tab="find">
     <h2>Find videos</h2>
     <div class="row" style="margin-bottom:8px">
       <button id="modeVideo" class="modeBtn on" type="button">🎬 Video</button>
@@ -175,7 +195,7 @@
     </div>
   </section>
 
-  <section class="card" id="mixCard">
+  <section class="card" id="mixCard" data-tab="find">
     <h2>✨ AI Mix</h2>
     <p class="small" style="margin-top:0">Describe a vibe and Fetch Player builds a whole playlist for you — several searches across YouTube and the Internet Archive, blended into one mix.</p>
     <div class="row">
@@ -185,7 +205,7 @@
     <p class="small" id="mixMsg"></p>
   </section>
 
-  <section class="card">
+  <section class="card" id="stableCard" data-tab="find">
     <h2>My stable · <span id="stableCount">0</span> of 20</h2>
     <div class="row">
       <label class="small">Stable <input id="slug" type="text" value="main" style="flex:none;width:110px" aria-label="Stable name"></label>
@@ -199,13 +219,13 @@
       Player page: <code id="epPlay"></code></p>
   </section>
 
-  <section class="card">
+  <section class="card" id="shareCard" data-tab="shared">
     <h2>📥 Shared with me</h2>
     <p class="small" style="margin-top:0">Songs and playlists other Fetch Player users share with you land here. Adopt what you like into your own stable and playlists — the rest can be dismissed.</p>
     <div id="inboxList"><p class="small">Nothing shared with you yet.</p></div>
   </section>
 
-  <section class="card" id="playlistCard">
+  <section class="card" id="playlistCard" data-tab="playlists">
     <h2>🎵 Music playlists</h2>
     <p class="small" style="margin-top:0">Playlists are the big collections — up to 5,000 songs each, as many playlists as you like. The fastest way to fill one: import a whole YouTube playlist by link.</p>
     <div class="row">
@@ -241,14 +261,14 @@
       Playlist player: <code id="epPlaylistPlay"></code></p>
   </section>
 
-  <section class="card" id="channelCard">
+  <section class="card" id="channelCard" data-tab="playlists">
     <h2>📺 YouTube Channel</h2>
     <p class="small" style="margin-top:0">Step inside a channel: its videos and playlists, ready to import. YouTube only lets apps see <b>public</b> and <b>unlisted</b> playlists — private ones are walled off by YouTube itself. Flip a playlist to Unlisted in YouTube Studio and it shows up here.</p>
     <div class="row">
       <input id="chInput" type="text" placeholder="Channel link or @handle — e.g. https://youtube.com/@mikeford1472" aria-label="YouTube channel link or handle" style="flex:2">
       <button id="chGo" class="gold" type="button">Open channel</button>
     </div>
-    <div id="chSaved" style="margin-top:8px"></div>
+    <div id="chSaved" data-noswipe style="margin-top:8px"></div>
     <div id="chPlayer" style="margin-top:10px"></div>
     <div id="chBody" style="margin-top:10px"></div>
     <p class="small" id="chMsg"></p>
@@ -359,7 +379,7 @@
   function pausePlayback(){ var ap = $("audioPlayer"); if(ap && ap.getAttribute("src") && !ap.paused) ap.pause(); else ytCmd("pauseVideo"); ppPlaying = false; }
   function resumePlayback(){ var ap = $("audioPlayer"); if(ap && ap.getAttribute("src") && ap.paused) ap.play().catch(function(){}); else ytCmd("playVideo"); ppPlaying = true; }
   $("ppBtn").addEventListener("click", function(){ if(ppPlaying) pausePlayback(); else resumePlayback(); });
-  function toggleCompact(){ var on = document.body.classList.toggle("compact"); $("compactBtn").textContent = on ? "🗗 Full view" : "🗗 Compact viewer"; if(on) window.scrollTo(0, 0); }
+  function toggleCompact(){ var on = document.body.classList.toggle("compact"); $("compactBtn").textContent = on ? "🗗 Full view" : "🗗 Compact viewer"; if(on){ showTab("watch"); window.scrollTo(0, 0); } }
   $("compactBtn").addEventListener("click", toggleCompact);
   $("fsBtn").addEventListener("click", function(){
     var el = $("viewerCard"), done = false;
@@ -476,7 +496,7 @@
           else $("pinSay").textContent = "Pin: YouTube came back empty on that one — try me again.";
         }).catch(function(){});
     } else if(a.type === "search" && a.q){
-      setKind("song"); $("q").value = a.q; $("searchBtn").click();
+      setKind("song"); $("q").value = a.q; showTab("find"); $("searchBtn").click();
     } else if(a.type === "switch_channel" && a.channel){
       pinChannelGo(a.channel, false);
     } else if(a.type === "import_channel" && a.channel){
@@ -624,7 +644,7 @@
     if(isSong && (v.cover || v.thumb)) $("coverImg").src = v.cover || v.thumb;
     $("playerWrap").className = "playerWrap" + (isSong ? " compact" : "");
     var viewTarget = (isSong && (v.cover || v.thumb)) ? $("coverBox") : $("playerWrap");
-    try { viewTarget.scrollIntoView({ behavior: "smooth", block: "start" }); } catch(e){ window.scrollTo(0, 0); }
+    showTab("watch"); try { viewTarget.scrollIntoView({ behavior: "smooth", block: "start" }); } catch(e){ window.scrollTo(0, 0); }
     var ap = $("audioPlayer");
     if(v.provider === "audio"){
       $("player").src = ""; ap.src = v.url; ap.style.display = "block"; ap.play().catch(function(){});
@@ -1004,7 +1024,7 @@
     chSavedList.forEach(function(c){ if(hit) return; var t = (c.title || "").toLowerCase(), i2 = (c.input || "").toLowerCase(); if((t && (t.indexOf(want) >= 0 || want.indexOf(t) >= 0)) || i2.indexOf(want.replace(/^@/, "")) >= 0) hit = c; });
     return hit;
   }
-  function pinChannelGo(name, doImport){
+  function pinChannelGo(name, doImport){ showTab("playlists");
     var ent = pinResolveChannel(name);
     var input = ent ? ent.input : String(name || "");
     if(!input){ $("pinSay").textContent = "Pin: I don't have that channel saved."; return; }
@@ -1442,6 +1462,30 @@
     try { localStorage.removeItem("vf-household"); } catch(e){}
     location.href = location.pathname;
   });
+  // ---------- Swipe tabs (tracker-style): sticky tab bar, one section at a time ----------
+  var TAB_ORDER = ["watch", "find", "playlists", "shared"];
+  var curTab = "watch";
+  try { var savedTab = localStorage.getItem("vf-tab"); if(TAB_ORDER.indexOf(savedTab) >= 0) curTab = savedTab; } catch(e){}
+  function showTab(name){
+    if(TAB_ORDER.indexOf(name) < 0) name = "watch";
+    curTab = name;
+    try { localStorage.setItem("vf-tab", name); } catch(e){}
+    document.querySelectorAll("section.card[data-tab]").forEach(function(s){ s.classList.toggle("tabOn", s.getAttribute("data-tab") === name); });
+    document.querySelectorAll(".tabBtn").forEach(function(b){ b.classList.toggle("on", b.getAttribute("data-tab") === name); });
+  }
+  document.querySelectorAll(".tabBtn").forEach(function(b){ b.addEventListener("click", function(){ sfx("pop"); showTab(b.getAttribute("data-tab")); }); });
+  var swipeX = null, swipeY = null;
+  document.querySelector("main").addEventListener("touchstart", function(e){ if(e.touches.length !== 1){ swipeX = null; return; } swipeX = e.touches[0].clientX; swipeY = e.touches[0].clientY; }, { passive: true });
+  document.querySelector("main").addEventListener("touchend", function(e){
+    if(swipeX === null) return;
+    var t = e.changedTouches[0], dx = t.clientX - swipeX, dy = t.clientY - swipeY; swipeX = null;
+    if(Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    if(e.target.closest && e.target.closest("[data-noswipe], #tabBar, input, textarea, select")) return;
+    var i = TAB_ORDER.indexOf(curTab);
+    if(dx < 0 && i < TAB_ORDER.length - 1) showTab(TAB_ORDER[i + 1]);
+    else if(dx > 0 && i > 0) showTab(TAB_ORDER[i - 1]);
+  }, { passive: true });
+  showTab(curTab);
   renderRecent();
   initHousehold();
   initShare();
