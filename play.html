@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Viewfinder Player</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#000;color:#f2f0e9;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  .playerWrap{position:relative;padding-top:56.25%;background:#000}
+  .playerWrap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+  #title{padding:10px 14px;font-size:15px}
+  .rail{display:flex;gap:10px;overflow-x:auto;padding:8px 12px;-webkit-overflow-scrolling:touch}
+  .vcard{flex:0 0 150px;background:#17181d;border:1px solid #333;border-radius:10px;overflow:hidden;cursor:pointer;text-align:left;color:#f2f0e9;padding:0}
+  .vcard img{width:100%;height:84px;object-fit:cover;display:block;background:#000}
+  .vcard span{display:block;font-size:12px;line-height:1.35;padding:6px 8px}
+</style>
+</head>
+<body>
+<div class="playerWrap"><iframe id="player" title="Viewfinder player" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+<div id="title">Loading…</div>
+<div class="rail" id="rail"></div>
+<script>
+  var params = new URLSearchParams(location.search);
+  var slug = params.get("slug");
+  var channel = params.get("channel");
+  var currentEmbed = "";
+  function setVideo(v){
+    if(!v){ document.getElementById("title").textContent = "Nothing is being served here yet."; return; }
+    document.getElementById("title").textContent = v.title || "";
+    if(v.embed && v.embed !== currentEmbed){ currentEmbed = v.embed; document.getElementById("player").src = v.embed + (v.provider === "youtube" ? "?rel=0" : ""); }
+    else if(!v.embed && v.watch){ document.getElementById("title").innerHTML = ""; var a = document.createElement("a"); a.href = v.watch; a.textContent = "Open this video ↗"; a.style.color = "#c9a227"; document.getElementById("title").appendChild(a); }
+  }
+  if(channel){
+    function loadOut(){
+      fetch("/api/out/" + encodeURIComponent(channel)).then(function(r){ return r.json(); }).then(function(j){ setVideo(j.video); }).catch(function(){});
+    }
+    loadOut(); setInterval(loadOut, 30000); // picks up a new Send within 30s
+  } else {
+    var s = slug || "main";
+    fetch("/api/stable/" + encodeURIComponent(s)).then(function(r){ return r.json(); }).then(function(j){
+      var videos = j.videos || [];
+      if(videos.length) setVideo(videos[0]);
+      else document.getElementById("title").textContent = "This stable is empty.";
+      var rail = document.getElementById("rail");
+      videos.forEach(function(v){
+        var b = document.createElement("button"); b.type = "button"; b.className = "vcard";
+        if(v.thumb){ var im = document.createElement("img"); im.src = v.thumb; im.alt = ""; b.appendChild(im); }
+        var sp = document.createElement("span"); sp.textContent = v.title; b.appendChild(sp);
+        b.addEventListener("click", function(){ setVideo(v); });
+        rail.appendChild(b);
+      });
+    }).catch(function(){ document.getElementById("title").textContent = "Could not load this stable."; });
+  }
+</script>
+</body>
+</html>

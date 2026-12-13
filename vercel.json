@@ -1,0 +1,1 @@
+{"rewrites":[{"destination":"/api/stable?slug=:slug","source":"/api/stable/:slug"},{"destination":"/api/out?channel=:channel","source":"/api/out/:channel"},{"destination":"/play.html?channel=:channel","source":"/play/out/:channel"},{"destination":"/play.html?slug=:slug","source":"/play/:slug"}]}

@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Viewfinder — Video Source</title>
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Viewfinder">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#14161c;color:#f2f0e9}
+  header{padding:18px 16px 6px}
+  h1{margin:0;font-size:24px} h2{margin:0 0 8px;font-size:17px}
+  .sub{color:#a7a294;font-size:13.5px;margin:4px 0 0}
+  main{padding:8px 16px 40px;max-width:880px;margin:0 auto}
+  .card{background:#1e212b;border:1px solid #333845;border-radius:14px;padding:14px;margin:12px 0}
+  .playerWrap{position:relative;padding-top:56.25%;background:#000;border-radius:10px;overflow:hidden}
+  .playerWrap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  input[type=text],input[type=url],input[type=search]{flex:1;min-width:140px;background:#12141a;color:#f2f0e9;border:1px solid #3a3f4f;border-radius:9px;padding:10px;font-size:15px}
+  button{background:#2a2e3c;color:#f2f0e9;border:1px solid #454b5e;border-radius:9px;padding:9px 13px;font-size:14px;cursor:pointer}
+  button.gold{background:#c9a227;border-color:#c9a227;color:#17181d;font-weight:600}
+  button:active{transform:scale(.98)}
+  .rail{display:flex;gap:10px;overflow-x:auto;padding:6px 2px;-webkit-overflow-scrolling:touch}
+  .vcard{flex:0 0 168px;background:#12141a;border:1px solid #333845;border-radius:10px;overflow:hidden}
+  .vcard img{width:100%;height:94px;object-fit:cover;display:block;background:#000}
+  .vcard .t{font-size:12.5px;line-height:1.35;padding:7px 8px 2px;min-height:36px}
+  .vcard .b{display:flex;gap:5px;padding:6px 8px 9px}
+  .vcard .b button{padding:5px 8px;font-size:12.5px}
+  .srow{display:flex;gap:10px;align-items:center;background:#12141a;border:1px solid #333845;border-radius:10px;padding:8px;margin:7px 0}
+  .srow img{width:86px;height:52px;object-fit:cover;border-radius:6px;background:#000;flex:none}
+  .srow .t{flex:1;font-size:14px;line-height:1.35;min-width:0}
+  .srow .b{display:flex;gap:5px;flex-wrap:wrap}
+  .srow .b button{padding:6px 9px;font-size:12.5px}
+  .small{color:#a7a294;font-size:13px;line-height:1.5}
+  code{background:#12141a;border:1px solid #333845;border-radius:6px;padding:1px 6px;font-size:12.5px;word-break:break-all}
+  #msg{min-height:20px}
+</style>
+</head>
+<body>
+<header>
+  <h1>🔭 Viewfinder</h1>
+  <p class="sub">Describe a video, get 20, keep your picks in a stable — then serve them to any of your own players.</p>
+</header>
+<main>
+  <section class="card">
+    <div class="playerWrap"><iframe id="player" title="Viewfinder player" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+    <p class="small" id="nowPlaying" style="margin:8px 0 0">Nothing playing yet — search below, or tap Play on any video.</p>
+  </section>
+
+  <section class="card">
+    <h2>Find videos</h2>
+    <div class="row">
+      <input id="q" type="search" placeholder="Describe the video — e.g. dachshund playing in snow" aria-label="Describe the video you want">
+      <button id="searchBtn" class="gold" type="button">Search</button>
+    </div>
+    <p class="small" id="msg"></p>
+    <div class="rail" id="results"></div>
+    <h2 style="margin-top:14px">Add by link</h2>
+    <div class="row">
+      <input id="linkName" type="text" placeholder="Name (optional)" aria-label="Video name">
+      <input id="linkUrl" type="url" placeholder="Paste a YouTube, Instagram or web video link" aria-label="Video link">
+      <button id="linkAdd" type="button">Add to stable</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>My stable · <span id="stableCount">0</span> of 20</h2>
+    <div class="row">
+      <label class="small">Stable <input id="slug" type="text" value="main" style="flex:none;width:110px" aria-label="Stable name"></label>
+      <button id="loadStable" type="button">Load</button>
+      <label class="small">Send-to channel <input id="channel" type="text" value="main" style="flex:none;width:110px" aria-label="Output channel name"></label>
+    </div>
+    <div id="stableList"></div>
+    <p class="small">Endpoints for your other projects:<br>
+      Stable feed: <code id="epStable"></code><br>
+      Now serving: <code id="epOut"></code><br>
+      Player page: <code id="epPlay"></code></p>
+  </section>
+</main>
+<script>
+  var stable = [];
+  function $(id){ return document.getElementById(id); }
+  function msg(t){ $("msg").textContent = t || ""; }
+  function play(v){
+    if(!v) return;
+    if(v.embed){ $("player").src = v.embed + (v.provider === "youtube" ? "?rel=0" : ""); $("nowPlaying").textContent = "Now playing: " + v.title; }
+    else { window.open(v.watch || v.url, "_blank", "noopener"); }
+  }
+  function copyText(t, btn){
+    function done(){ if(btn){ var o = btn.textContent; btn.textContent = "Copied ✓"; setTimeout(function(){ btn.textContent = o; }, 1200); } }
+    if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(t).then(done, done); } else { done(); }
+  }
+  function slug(){ return ($("slug").value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-") || "main"); }
+  function channel(){ return ($("channel").value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-") || "main"); }
+  function endpoints(){
+    var base = location.origin;
+    $("epStable").textContent = base + "/api/stable/" + slug();
+    $("epOut").textContent = base + "/api/out/" + channel();
+    $("epPlay").textContent = base + "/play/" + slug();
+  }
+  function saveStable(){
+    endpoints();
+    fetch("/api/stable", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: slug(), videos: stable }) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){ if(j && j.stored === false) msg("Heads up: no storage connected yet, so this stable is only on this device for now. Connect a Vercel Blob store to make it permanent."); renderStable(); })
+      .catch(function(){ renderStable(); });
+    try { localStorage.setItem("vf-stable-" + slug(), JSON.stringify(stable)); } catch(e){}
+  }
+  function loadStable(){
+    endpoints();
+    fetch("/api/stable/" + encodeURIComponent(slug()))
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if(j && Array.isArray(j.videos) && j.videos.length){ stable = j.videos; }
+        else { try { stable = JSON.parse(localStorage.getItem("vf-stable-" + slug()) || "[]"); } catch(e){ stable = []; } }
+        renderStable();
+      })
+      .catch(function(){ try { stable = JSON.parse(localStorage.getItem("vf-stable-" + slug()) || "[]"); } catch(e){ stable = []; } renderStable(); });
+  }
+  function addToStable(v){
+    if(stable.length >= 20){ msg("The stable is full — 20 is the max. Remove one first."); return; }
+    stable.push(v); saveStable(); msg("Added to your stable: " + v.title);
+  }
+  function sendTo(v){
+    fetch("/api/out", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ channel: channel(), video: v }) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){ msg(j && j.stored === false ? "Sent, but storage is not connected yet — see the note above." : ("Now serving on channel “" + channel() + "”: " + v.title)); })
+      .catch(function(){ msg("Send failed — check your connection and try again."); });
+  }
+  function renderStable(){
+    $("stableCount").textContent = stable.length;
+    var box = $("stableList"); box.innerHTML = "";
+    if(!stable.length){ box.innerHTML = "<p class=\"small\">Your stable is empty. Search above and tap + Stable on the videos you want to keep.</p>"; return; }
+    stable.forEach(function(v, i){
+      var row = document.createElement("div"); row.className = "srow";
+      if(v.thumb){ var im = document.createElement("img"); im.src = v.thumb; im.alt = ""; row.appendChild(im); }
+      var t = document.createElement("div"); t.className = "t"; t.textContent = (i + 1) + ". " + v.title; row.appendChild(t);
+      var b = document.createElement("div"); b.className = "b";
+      function btn(label, fn){ var x = document.createElement("button"); x.type = "button"; x.textContent = label; x.addEventListener("click", function(){ fn(x); }); b.appendChild(x); return x; }
+      btn("▶ Play", function(){ play(v); });
+      btn("Send →", function(){ sendTo(v); });
+      btn("Copy link", function(x){ copyText(v.watch || v.url, x); });
+      btn("Copy embed", function(x){ copyText(v.embed || "", x); });
+      if(v.id) btn("Copy ID", function(x){ copyText(v.id, x); });
+      btn("Remove", function(){ stable.splice(i, 1); saveStable(); });
+      row.appendChild(b); box.appendChild(row);
+    });
+  }
+  function renderResults(videos){
+    var rail = $("results"); rail.innerHTML = "";
+    videos.forEach(function(v){
+      var c = document.createElement("div"); c.className = "vcard";
+      if(v.thumb){ var im = document.createElement("img"); im.src = v.thumb; im.alt = ""; c.appendChild(im); }
+      var t = document.createElement("div"); t.className = "t"; t.textContent = v.title; c.appendChild(t);
+      var b = document.createElement("div"); b.className = "b";
+      var p = document.createElement("button"); p.type = "button"; p.textContent = "▶ Play"; p.addEventListener("click", function(){ play(v); }); b.appendChild(p);
+      var a = document.createElement("button"); a.type = "button"; a.textContent = "+ Stable"; a.addEventListener("click", function(){ addToStable(v); }); b.appendChild(a);
+      c.appendChild(b); rail.appendChild(c);
+    });
+  }
+  $("searchBtn").addEventListener("click", function(){
+    var q = $("q").value.trim(); if(!q){ msg("Describe the video first."); return; }
+    msg("Searching…");
+    fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: q }) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if(j.error){ msg(j.diag || "Search did not work this time."); renderResults([]); return; }
+        msg("Found " + j.videos.length + " for “" + j.queryUsed + "”. Tap + Stable to keep the good ones.");
+        renderResults(j.videos);
+        if(j.videos.length) play(j.videos[0]);
+      })
+      .catch(function(){ msg("Search failed — check your connection and try again."); });
+  });
+  $("q").addEventListener("keydown", function(e){ if(e.key === "Enter"){ e.preventDefault(); $("searchBtn").click(); } });
+  $("linkAdd").addEventListener("click", function(){
+    var url = $("linkUrl").value.trim(); if(!url){ msg("Paste a video link first."); return; }
+    var name = $("linkName").value.trim();
+    fetch("/api/parse", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: url, title: name }) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if(j && j.video){ addToStable(j.video); $("linkUrl").value = ""; $("linkName").value = ""; }
+        else msg("That link could not be read as a video link.");
+      })
+      .catch(function(){ msg("That link could not be read — check it and try again."); });
+  });
+  $("loadStable").addEventListener("click", loadStable);
+  $("slug").addEventListener("change", loadStable);
+  $("channel").addEventListener("change", endpoints);
+  endpoints(); loadStable();
+</script>
+</body>
+</html>
