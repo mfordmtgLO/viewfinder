@@ -37,6 +37,8 @@
   .srow img{width:86px;height:52px;object-fit:cover;border-radius:6px;background:#000;flex:none}
   .srow .t{flex:1 1 170px;font-size:14px;line-height:1.35;min-width:0}
   .srow .b{display:flex;gap:5px;flex-wrap:wrap;flex:1 1 100%}
+  .srow.inline .b{flex:0 0 auto}
+  .rail.table{display:block;overflow-x:visible}
   .srow .b button{padding:6px 9px;font-size:12.5px}
   .coverBox{display:none;text-align:center;padding:6px 0 2px}
   .coverBox img{width:220px;height:220px;object-fit:cover;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.5)}
@@ -96,6 +98,11 @@
       <button id="searchBtn" class="gold" type="button">Search</button>
     </div>
     <p class="small" id="msg"></p>
+    <div class="row" id="resViewRow" style="display:none;margin-bottom:2px">
+      <span class="small">Results view:</span>
+      <button id="resCardsBtn" type="button" class="modeBtn on" style="padding:5px 10px;font-size:12.5px">▦ Cards</button>
+      <button id="resTableBtn" type="button" class="modeBtn" style="padding:5px 10px;font-size:12.5px">☰ Table</button>
+    </div>
     <div class="rail" id="results"></div>
     <h2 style="margin-top:14px">Add by link</h2>
     <div class="row">
@@ -153,7 +160,24 @@
     $("modeVideo").className = "modeBtn" + (k === "video" ? " on" : "");
     $("modeSong").className = "modeBtn" + (k === "song" ? " on" : "");
     $("q").placeholder = k === "song" ? "Describe the song — e.g. upbeat 80s workout track" : "Describe the video — e.g. dachshund playing in snow";
+    $("resViewRow").style.display = k === "song" ? "flex" : "none";
+    if(k === "song"){ paintResView(); renderResults(lastResults); }
+    else { $("results").className = "rail"; }
   }
+  var resView = "cards";
+  try { resView = localStorage.getItem("vf-res-view") || "cards"; } catch(e){}
+  var lastResults = [];
+  function paintResView(){
+    $("resCardsBtn").className = "modeBtn" + (resView === "cards" ? " on" : "");
+    $("resTableBtn").className = "modeBtn" + (resView === "table" ? " on" : "");
+  }
+  function setResView(v){
+    resView = v;
+    try { localStorage.setItem("vf-res-view", v); } catch(e){}
+    paintResView(); renderResults(lastResults);
+  }
+  $("resCardsBtn").addEventListener("click", function(){ setResView("cards"); });
+  $("resTableBtn").addEventListener("click", function(){ setResView("table"); });
   function play(v){
     if(!v) return;
     var isSong = v.kind === "song";
@@ -232,8 +256,23 @@
     });
   }
   function renderResults(videos){
+    lastResults = videos || [];
     var rail = $("results"); rail.innerHTML = "";
-    videos.forEach(function(v){
+    if(searchKind === "song" && resView === "table"){
+      rail.className = "rail table";
+      lastResults.forEach(function(v){
+        var row = document.createElement("div"); row.className = "srow inline";
+        if(v.cover || v.thumb){ var im = document.createElement("img"); im.src = v.cover || v.thumb; im.alt = ""; im.style.width = "52px"; im.style.height = "52px"; row.appendChild(im); }
+        var t = document.createElement("div"); t.className = "t"; t.textContent = v.title; row.appendChild(t);
+        var b = document.createElement("div"); b.className = "b";
+        var p = document.createElement("button"); p.type = "button"; p.textContent = "▶ Play"; p.addEventListener("click", function(){ play(v); }); b.appendChild(p);
+        var a = document.createElement("button"); a.type = "button"; a.textContent = "+ Stable"; a.addEventListener("click", function(){ addToStable(v); }); b.appendChild(a);
+        row.appendChild(b); rail.appendChild(row);
+      });
+      return;
+    }
+    rail.className = "rail";
+    lastResults.forEach(function(v){
       var c = document.createElement("div"); c.className = "vcard";
       if(v.thumb){ var im = document.createElement("img"); im.src = v.thumb; im.alt = ""; if(v.kind === "song") im.style.height = "168px"; c.appendChild(im); }
       var t = document.createElement("div"); t.className = "t"; t.textContent = v.title; c.appendChild(t);
