@@ -88,7 +88,7 @@
     <button id="shareHhBtn" type="button" style="padding:4px 10px;font-size:12.5px">↗ Share my household</button>
     <button id="switchBtn" type="button" style="padding:4px 10px;font-size:12.5px">Switch household</button>
   </p>
-  <p style="margin:8px 0 0"><button id="themeBtn" type="button" style="padding:6px 12px;font-size:13px">☀️ Light mode</button></p>
+  <p style="margin:8px 0 0"><button id="themeBtn" type="button" style="padding:6px 12px;font-size:13px">☀️ Light mode</button> <button id="sfxBtn" type="button" style="padding:6px 12px;font-size:13px">🔔 Sounds: On</button></p>
 </header>
 <main>
   <section class="card" id="setupCard" style="display:none">
@@ -274,7 +274,7 @@
   function toggleFav(v){ if(isFav(v)) favs = favs.filter(function(f){ return favKey(f) !== favKey(v); }); else favs.unshift(v); syncFavs(); }
   function heartBtn(v){
     var x = document.createElement("button"); x.type = "button"; x.title = "Favorite"; x.textContent = isFav(v) ? "♥" : "🤍";
-    x.addEventListener("click", function(ev){ ev.stopPropagation(); toggleFav(v); x.textContent = isFav(v) ? "♥" : "🤍"; msg(isFav(v) ? ("Added to ♥ Favorites: " + v.title) : ("Removed from Favorites: " + v.title)); });
+    x.addEventListener("click", function(ev){ ev.stopPropagation(); toggleFav(v); x.textContent = isFav(v) ? "♥" : "🤍"; sfx(isFav(v) ? "chime" : "soft"); msg(isFav(v) ? ("Added to ♥ Favorites: " + v.title + " ✓") : ("Removed from Favorites: " + v.title)); });
     return x;
   }
   function seedFavs(){
@@ -321,7 +321,7 @@
     fetch("/api/parse", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: url, title: "" }) })
       .then(function(r){ return r.json(); })
       .then(function(j){
-        if(j && j.video){ play(j.video); $("pasteMsg").textContent = ""; $("pasteUrl").value = ""; }
+        if(j && j.video){ sfx("pop"); play(j.video); $("pasteMsg").textContent = ""; $("pasteUrl").value = ""; }
         else $("pasteMsg").textContent = "That link could not be played — some sources refuse to embed. Try its YouTube version.";
       })
       .catch(function(){ $("pasteMsg").textContent = "That did not load — check the link and your connection."; });
@@ -443,12 +443,15 @@
     text = String(text || "").trim(); if(!text) return;
     $("pinSay").textContent = "You: " + text;
     pinHistory.push({ who: "user", text: text });
+    sfx("chatSend");
     fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text, state: pinState(), catalog: buildCatalog(), history: pinHistory.slice(-6) }) })
       .then(function(r){ return r.json(); })
       .then(function(j){
         var say = (j && j.say) || "Sorry — I didn't catch that.";
         pinHistory.push({ who: "pin", text: say });
-        pinExec((j && j.action) || { type: "none" });
+        var act = (j && j.action) || { type: "none" };
+        sfx(act.type && act.type !== "none" && act.type !== "clarify" ? "chime" : "chatRecv");
+        pinExec(act);
         pinSpeak(say, function(){ if(pinPending) pinListen(); });
       })
       .catch(function(){ pinSpeak("I couldn't reach my brain — check the connection and try me again."); });
@@ -472,7 +475,7 @@
             .then(function(res){
               btn.disabled = false;
               if(res && !res.error){
-                $("mixMsg").textContent = "Built “" + name + "” — " + songs.length + " songs. ";
+                sfx("sparkle"); $("mixMsg").textContent = "Built “" + name + "” — " + songs.length + " songs ✓. ";
                 var a = document.createElement("a"); a.href = "/play.html?playlist=" + encodeURIComponent(newSlug) + (HH.code ? "&h=" + encodeURIComponent(HH.code) : ""); a.textContent = "▶ Play it"; a.style.color = "#c9a227";
                 $("mixMsg").appendChild(a); refreshPlaylists();
               } else $("mixMsg").textContent = "The mix search worked but saving the playlist failed.";
@@ -525,7 +528,7 @@
           .then(function(r){ return r.json(); })
           .then(function(){
             btn.disabled = false;
-            var txt = "Imported " + matched.length + " of " + rows.length + " tracks into “" + name + "”.";
+            sfx(matched.length > 0 ? "fanfare" : "soft"); var txt = "Imported " + matched.length + " of " + rows.length + " tracks into “" + name + "”" + (matched.length > 0 ? " ✓" : "") + ".";
             if(unmatched.length) txt += " Couldn't match " + unmatched.length + ": " + unmatched.slice(0, 12).join("; ") + (unmatched.length > 12 ? "…" : "");
             $("csvMsg").textContent = txt; refreshPlaylists();
           }).catch(function(){ $("csvMsg").textContent = "Matched " + matched.length + " songs but saving failed."; btn.disabled = false; });
@@ -594,9 +597,72 @@
   });
   paintThemeBtn();
   function copyText(t, btn){
-    function done(){ if(btn){ var o = btn.textContent; btn.textContent = "Copied ✓"; setTimeout(function(){ btn.textContent = o; }, 1200); } }
+    function done(){ if(btn){ var o = btn.textContent; btn.textContent = "Copied ✓"; setTimeout(function(){ btn.textContent = o; }, 2400); } sfx("sparkle"); }
     if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(t).then(done, done); } else { done(); }
   }
+
+  // ---------- Sound effects (ported note-for-note from MyMealPlanner) ----------
+  var sfxCtx = null, sfxStuck = false;
+  function sfxEnabled(){ try { return localStorage.getItem('vf-sfx') !== 'off'; } catch (e) { return true; } }
+  function sfxEnsure(){
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!sfxCtx) { try { sfxCtx = new AC(); } catch (e) { return null; } }
+    return sfxCtx;
+  }
+  function sfxUnlock(){
+    if (!sfxEnabled()) return;
+    var ctx = sfxEnsure(); if (!ctx) return;
+    try {
+      if (ctx.state === 'running') { sfxStuck = false; return; }
+      if (sfxStuck) {
+        try { ctx.close(); } catch (e) {}
+        sfxCtx = null; sfxStuck = false;
+        ctx = sfxEnsure(); if (!ctx) return;
+      }
+      ctx.resume();
+      setTimeout(function(){ if (sfxCtx && sfxCtx.state !== 'running') sfxStuck = true; }, 400);
+    } catch (e) {}
+  }
+  document.addEventListener('pointerdown', sfxUnlock, true);
+  document.addEventListener('visibilitychange', function(){ if (!document.hidden) sfxUnlock(); });
+  function sfxTone(freq, delay, dur, type, vol, slideTo){
+    var t = sfxCtx.currentTime + (delay || 0);
+    var o = sfxCtx.createOscillator(), g = sfxCtx.createGain();
+    o.type = type || 'sine'; o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol || 0.12, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(sfxCtx.destination);
+    o.start(t); o.stop(t + dur + 0.05);
+  }
+  function sfx(kind){
+    if (!sfxEnabled()) return;
+    try {
+      if (!sfxEnsure()) return;
+      if (sfxCtx.state !== 'running') sfxUnlock();
+      if (kind === 'pop') sfxTone(520, 0, 0.1, 'triangle', 0.14, 880);
+      else if (kind === 'soft') sfxTone(330, 0, 0.12, 'sine', 0.08, 210);
+      else if (kind === 'chime') { sfxTone(880, 0, 0.22, 'sine', 0.11); sfxTone(1318, 0.07, 0.3, 'sine', 0.1); }
+      else if (kind === 'sparkle') { sfxTone(1046, 0, 0.2, 'triangle', 0.1); sfxTone(1318, 0.06, 0.22, 'triangle', 0.1); sfxTone(1568, 0.12, 0.34, 'triangle', 0.1); }
+      else if (kind === 'success') { sfxTone(784, 0, 0.18, 'sine', 0.11); sfxTone(1046, 0.08, 0.3, 'sine', 0.11); }
+      else if (kind === 'fanfare') { sfxTone(523, 0, 0.2, 'triangle', 0.11); sfxTone(659, 0.09, 0.2, 'triangle', 0.11); sfxTone(784, 0.18, 0.22, 'triangle', 0.11); sfxTone(1046, 0.27, 0.42, 'triangle', 0.12); }
+      else if (kind === 'swap') { sfxTone(659, 0, 0.1, 'triangle', 0.13, 440); sfxTone(440, 0.07, 0.15, 'triangle', 0.13, 659); }
+      else if (kind === 'chatSend') { sfxTone(740, 0, 0.09, 'triangle', 0.12, 1180); }
+      else if (kind === 'chatRecv') { sfxTone(1174, 0, 0.16, 'sine', 0.1); sfxTone(880, 0.08, 0.24, 'sine', 0.09); }
+      else if (kind === 'swipe') { sfxTone(320, 0, 0.18, 'triangle', 0.12, 980); sfxTone(640, 0.05, 0.16, 'sine', 0.06, 1560); }
+      else if (kind === 'swipeback') { sfxTone(980, 0, 0.18, 'triangle', 0.12, 320); sfxTone(1560, 0.05, 0.16, 'sine', 0.06, 640); }
+    } catch (e) {}
+  }
+  function flashBtn(btn, msg){
+    if (!btn) return;
+    var orig = btn.textContent; btn.textContent = msg;
+    setTimeout(function(){ btn.textContent = orig; }, 2400);
+  }
+  function paintSfxBtn(){ var b = document.getElementById("sfxBtn"); if(b) b.textContent = sfxEnabled() ? "🔔 Sounds: On" : "🔕 Sounds: Off"; }
+  (function(){ var b = document.getElementById("sfxBtn"); if(b){ paintSfxBtn(); b.addEventListener("click", function(){ var on = !sfxEnabled(); try { localStorage.setItem("vf-sfx", on ? "on" : "off"); } catch(e){} paintSfxBtn(); if(on) sfx("chime"); }); } })();
+
   function slug(){ return ($("slug").value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-") || "main"); }
   function channel(){ return ($("channel").value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-") || "main"); }
   function endpoints(){
@@ -626,8 +692,8 @@
       .catch(function(){ try { stable = JSON.parse(localStorage.getItem("vf-stable-" + slug()) || "[]"); } catch(e){ stable = []; } renderStable(); });
   }
   function addToStable(v){
-    if(stable.length >= 20){ msg("The stable is full — 20 is the max. Remove one first."); return; }
-    stable.push(v); saveStable(); msg("Added to your stable: " + v.title);
+    if(stable.length >= 20){ sfx("soft"); msg("The stable is full — 20 is the max. Remove one first."); return; }
+    stable.push(v); saveStable(); sfx("success"); msg("Added to your stable: " + v.title + " ✓");
   }
   function sendTo(v){
     fetch("/api/out", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ channel: channel(), video: v, h: HH.code || undefined }) })
@@ -653,7 +719,7 @@
       btn("Copy link", function(x){ copyText(v.watch || v.url, x); });
       btn("Copy embed", function(x){ copyText(v.embed || "", x); });
       if(v.id) btn("Copy ID", function(x){ copyText(v.id, x); });
-      btn("Remove", function(){ stable.splice(i, 1); saveStable(); });
+      btn("Remove", function(){ stable.splice(i, 1); saveStable(); sfx("soft"); });
       row.appendChild(b); box.appendChild(row);
     });
   }
@@ -733,7 +799,7 @@
           fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: slug, name: name, songs: j.songs, h: HH.code || undefined }) })
             .then(function(r){ return r.json(); })
             .then(function(res){
-              if(res && !res.error){ msg("Added the album as a new playlist: “" + name + "” — " + j.songs.length + " tracks. Find it under Your playlists."); refreshPlaylists(); btn.textContent = "✓ Album added"; }
+              if(res && !res.error){ sfx("success"); msg("Added the album as a new playlist: “" + name + "” — " + j.songs.length + " tracks. Find it under Your playlists."); refreshPlaylists(); btn.textContent = "✓ Album added"; }
               else { msg("That album could not be saved as a playlist — try again."); btn.disabled = false; btn.textContent = "Add album as new playlist"; }
             })
             .catch(function(){ msg("That album could not be saved — check your connection."); btn.disabled = false; btn.textContent = "Add album as new playlist"; });
@@ -798,7 +864,7 @@
       var doneCount = 0, totalSongs = 0, failed = 0;
       function step(){
         if(doneCount >= urls.length){
-          $("plMsg").textContent = "Imported " + (urls.length - failed) + " playlists, " + totalSongs + " songs total." + (failed ? " " + failed + " link(s) failed — they may be private." : "");
+          sfx("fanfare"); $("plMsg").textContent = "Imported " + (urls.length - failed) + " playlists, " + totalSongs + " songs total ✓." + (failed ? " " + failed + " link(s) failed — they may be private." : "");
           $("plImportUrl").value = ""; btn.disabled = false; refreshPlaylists(); return;
         }
         $("plMsg").textContent = "Importing playlist " + (doneCount + 1) + " of " + urls.length + "…";
@@ -814,7 +880,7 @@
       .then(function(r){ return r.json(); })
       .then(function(j){
         if(j.error){ $("plMsg").textContent = j.diag || j.error; return; }
-        $("plMsg").textContent = "Imported " + j.total + " songs into “" + (j.name || plSlug()) + "”." + (j.stored === false ? " (Storage is not connected yet, so it is not saved — connect a Vercel Blob store.)" : "");
+        sfx("fanfare"); $("plMsg").textContent = "Imported " + j.total + " songs into “" + (j.name || plSlug()) + "” ✓." + (j.stored === false ? " (Storage is not connected yet, so it is not saved — connect a Vercel Blob store.)" : "");
         $("plImportUrl").value = ""; refreshPlaylists();
       })
       .catch(function(){ $("plMsg").textContent = "Import failed — check your connection and try again."; });
@@ -824,7 +890,7 @@
     if(!songs.length){ $("plMsg").textContent = "This stable has no songs in it yet — search in Song mode and add some first."; return; }
     fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: plSlug(), name: $("plName").value.trim(), action: "append", songs: songs, h: HH.code || undefined }) })
       .then(function(r){ return r.json(); })
-      .then(function(j){ $("plMsg").textContent = "Playlist “" + (j.name || plSlug()) + "” now holds " + j.total + " songs."; refreshPlaylists(); })
+      .then(function(j){ sfx("success"); $("plMsg").textContent = "Playlist “" + (j.name || plSlug()) + "” now holds " + j.total + " songs ✓."; refreshPlaylists(); })
       .catch(function(){ $("plMsg").textContent = "Could not add — check your connection and try again."; });
   });
   $("plOpen").addEventListener("click", function(){ window.open(playUrl("playlist=" + encodeURIComponent(plSlug())) || ("/play/playlist/" + encodeURIComponent(plSlug())), "_blank", "noopener"); });
@@ -884,7 +950,7 @@
         btn("Delete", function(){
           if(!window.confirm("Delete the playlist “" + p.name + "” and all its songs?")) return;
           fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: p.slug, action: "delete", h: HH.code || undefined }) })
-            .then(function(){ refreshPlaylists(); });
+            .then(function(){ sfx("soft"); $("plMsg").textContent = "Deleted “" + p.name + "” ✓."; refreshPlaylists(); });
         });
         row.appendChild(b); box.appendChild(row);
       });
@@ -918,7 +984,7 @@
         shareLink = location.origin + "/?share=" + j.id;
         $("ssWhat").textContent = describeShare(songs, playlists);
         $("ssLink").textContent = shareLink;
-        $("shareSheet").style.display = "flex";
+        sfx("sparkle"); $("shareSheet").style.display = "flex";
         msg(j.stored === false ? "Share made, but storage is not connected — the link will not work yet." : "Your share link is ready — copy it, text it, or email it.");
       })
       .catch(function(){ msg("That share could not be created — check your connection."); });
@@ -984,7 +1050,7 @@
         var ad = document.createElement("button"); ad.type = "button"; ad.textContent = adopted.has(key) ? "✓ In your stable" : "→ My stable"; ad.disabled = adopted.has(key);
         ad.addEventListener("click", function(){
           if(stable.length >= 20){ msg("Your stable is full — 20 is the max. Remove one first, then adopt."); return; }
-          stable.push(v); saveStable(); markAdopted(key, ad, "✓ In your stable");
+          stable.push(v); saveStable(); sfx("success"); markAdopted(key, ad, "✓ In your stable");
         });
         b.appendChild(ad); row.appendChild(b); wrap.appendChild(row);
       });
@@ -996,7 +1062,7 @@
         var ad = document.createElement("button"); ad.type = "button"; ad.textContent = adopted.has(key) ? "✓ Adopted" : "Adopt playlist"; ad.disabled = adopted.has(key);
         ad.addEventListener("click", function(){
           ad.disabled = true; ad.textContent = "Adopting…";
-          adoptPlaylist(p, function(ok){ if(ok) markAdopted(key, ad, "✓ Adopted"); else { ad.disabled = false; ad.textContent = "Adopt playlist"; msg("That playlist could not be adopted — try again."); } });
+          adoptPlaylist(p, function(ok){ if(ok){ sfx("success"); markAdopted(key, ad, "✓ Adopted"); } else { ad.disabled = false; ad.textContent = "Adopt playlist"; msg("That playlist could not be adopted — try again."); } });
         });
         b.appendChild(ad); row.appendChild(b); wrap.appendChild(row);
       });
@@ -1078,7 +1144,7 @@
     var linkCode = params.get("h");
     if(linkCode){
       fetch("/api/household?h=" + encodeURIComponent(linkCode)).then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
-        if(j && j.code){ applyHousehold(j.code, j.people); }
+        if(j && j.code){ sfx("success"); applyHousehold(j.code, j.people); }
         else { $("setupCard").style.display = "block"; $("suMsg").textContent = "That household code was not found — create your own above, or check the code and join."; }
       }).catch(function(){ $("setupCard").style.display = "block"; });
       return;
@@ -1096,7 +1162,7 @@
     fetch("/api/household", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create", people: people }) })
       .then(function(r){ return r.json(); })
       .then(function(j){
-        if(j && j.code){ applyHousehold(j.code, j.people); if(j.stored === false) msg("Household made on this device — connect a Vercel Blob store so it is saved for good."); }
+        if(j && j.code){ sfx("fanfare"); applyHousehold(j.code, j.people); if(j.stored === false) msg("Household made on this device — connect a Vercel Blob store so it is saved for good."); }
         else $("suMsg").textContent = (j && j.error) || "Could not create the household — try again.";
       })
       .catch(function(){ $("suMsg").textContent = "Could not create the household — check your connection and try again."; });
