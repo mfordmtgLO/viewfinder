@@ -488,7 +488,7 @@
             .then(function(res){
               btn.disabled = false;
               if(res && !res.error){
-                sfx("sparkle"); $("mixMsg").textContent = "Built “" + name + "” — " + songs.length + " songs ✓. ";
+                noteFreshPl({ slug: newSlug, name: name, count: songs.length }); sfx("sparkle"); $("mixMsg").textContent = "Built “" + name + "” — " + songs.length + " songs ✓. ";
                 var a = document.createElement("a"); a.href = "/play.html?playlist=" + encodeURIComponent(newSlug) + (HH.code ? "&h=" + encodeURIComponent(HH.code) : ""); a.textContent = "▶ Play it"; a.style.color = "#c9a227";
                 $("mixMsg").appendChild(a); refreshPlaylists();
               } else $("mixMsg").textContent = "The mix search worked but saving the playlist failed.";
@@ -541,7 +541,7 @@
           .then(function(r){ return r.json(); })
           .then(function(){
             btn.disabled = false;
-            sfx(matched.length > 0 ? "fanfare" : "soft"); var txt = "Imported " + matched.length + " of " + rows.length + " tracks into “" + name + "”" + (matched.length > 0 ? " ✓" : "") + ".";
+            noteFreshPl({ slug: newSlug, name: name, count: matched.length }); sfx(matched.length > 0 ? "fanfare" : "soft"); var txt = "Imported " + matched.length + " of " + rows.length + " tracks into “" + name + "”" + (matched.length > 0 ? " ✓" : "") + ".";
             if(unmatched.length) txt += " Couldn't match " + unmatched.length + ": " + unmatched.slice(0, 12).join("; ") + (unmatched.length > 12 ? "…" : "");
             $("csvMsg").textContent = txt; refreshPlaylists();
           }).catch(function(){ $("csvMsg").textContent = "Matched " + matched.length + " songs but saving failed."; btn.disabled = false; });
@@ -812,7 +812,7 @@
           fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: slug, name: name, songs: j.songs, h: HH.code || undefined }) })
             .then(function(r){ return r.json(); })
             .then(function(res){
-              if(res && !res.error){ sfx("success"); msg("Added the album as a new playlist: “" + name + "” — " + j.songs.length + " tracks. Find it under Your playlists."); refreshPlaylists(); btn.textContent = "✓ Album added"; }
+              if(res && !res.error){ noteFreshPl({ slug: slug, name: name, count: j.songs.length }); sfx("success"); msg("Added the album as a new playlist: “" + name + "” — " + j.songs.length + " tracks. Find it under Your playlists."); refreshPlaylists(); btn.textContent = "✓ Album added"; }
               else { msg("That album could not be saved as a playlist — try again."); btn.disabled = false; btn.textContent = "Add album as new playlist"; }
             })
             .catch(function(){ msg("That album could not be saved — check your connection."); btn.disabled = false; btn.textContent = "Add album as new playlist"; });
@@ -883,7 +883,7 @@
         $("plMsg").textContent = "Importing playlist " + (doneCount + 1) + " of " + urls.length + "…";
         fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "import", url: urls[doneCount], h: HH.code || undefined }) })
           .then(function(r){ return r.json(); })
-          .then(function(j){ if(j && !j.error) totalSongs += (j.total || 0); else failed++; doneCount++; step(); })
+          .then(function(j){ if(j && !j.error){ totalSongs += (j.total || 0); noteFreshPl({ slug: j.playlist, name: j.name, count: j.total, source: "youtube" }); } else failed++; doneCount++; step(); })
           .catch(function(){ failed++; doneCount++; step(); });
       }
       step(); return;
@@ -893,6 +893,7 @@
       .then(function(r){ return r.json(); })
       .then(function(j){
         if(j.error){ $("plMsg").textContent = j.diag || j.error; return; }
+        noteFreshPl({ slug: j.playlist, name: j.name, count: j.total, source: "youtube" });
         sfx("fanfare"); $("plMsg").textContent = "Imported " + j.total + " songs into “" + (j.name || plSlug()) + "” ✓." + (j.stored === false ? " (Storage is not connected yet, so it is not saved — connect a Vercel Blob store.)" : "");
         $("plImportUrl").value = ""; refreshPlaylists();
       })
@@ -926,6 +927,12 @@
       openShare([], pls);
     }).catch(function(){ msg("Those playlists could not be read — check your connection."); });
   }
+  // The playlist index can take a minute to catch up after a write
+  // (Blob propagation). Playlists created or deleted in the last few
+  // minutes are merged into the directory from the action's own response,
+  // so a fresh import never looks lost and a delete never lingers.
+  var freshPl = {};
+  function noteFreshPl(e){ if(e && e.slug) freshPl[e.slug] = { slug: e.slug, name: e.name || e.slug, count: e.count || 0, source: e.source, deleted: !!e.deleted, at: Date.now() }; }
   function isYtPlaylist(p){ return p.source === "youtube" || String(p.slug || "").indexOf("yt-") === 0; }
   function plRow(p){
         var row = document.createElement("div"); row.className = "srow";
@@ -953,7 +960,7 @@
         btn("Delete", function(){
           if(!window.confirm("Delete the playlist “" + p.name + "” and all its songs?")) return;
           fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: p.slug, action: "delete", h: HH.code || undefined }) })
-            .then(function(){ sfx("soft"); $("plMsg").textContent = "Deleted “" + p.name + "” ✓."; refreshPlaylists(); });
+            .then(function(){ noteFreshPl({ slug: p.slug, deleted: true }); sfx("soft"); $("plMsg").textContent = "Deleted “" + p.name + "” ✓."; refreshPlaylists(); });
         });
         row.appendChild(b);
         return row;
@@ -961,6 +968,13 @@
   function refreshPlaylists(){
     fetch(withH("/api/playlist")).then(function(r){ return r.json(); }).then(function(j){
       var list = (j && j.playlists) || [];
+      var have = {}; list.forEach(function(p){ have[p.slug] = 1; });
+      Object.keys(freshPl).forEach(function(sg){
+        var f = freshPl[sg];
+        if(Date.now() - f.at > 240000){ delete freshPl[sg]; return; }
+        if(f.deleted){ if(have[sg]){ list = list.filter(function(p){ return p.slug !== sg; }); have[sg] = 0; } }
+        else if(!have[sg]) list.push({ slug: f.slug, name: f.name, count: f.count, source: f.source, updated: null });
+      });
       playlistDirCache = list;
       var ytBox = $("plListYt"); ytBox.innerHTML = "";
       var box = $("plList"); box.innerHTML = "";
