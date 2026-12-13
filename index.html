@@ -36,6 +36,8 @@
   .vcard .b button{padding:5px 8px;font-size:12.5px}
   .srow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#12141a;border:1px solid #333845;border-radius:10px;padding:8px;margin:7px 0}
   body.compact main section.card:not(#viewerCard):not(#pinCard){display:none !important}
+  .plGroupHead{font-size:15.5px;margin:16px 0 2px;color:#c9a227}
+  html.light .plGroupHead{color:#0B2240}
   body.compact header .sub{display:none}
   .srow img{width:86px;height:52px;object-fit:cover;border-radius:6px;background:#000;flex:none}
   .srow .t{flex:1 1 170px;font-size:14px;line-height:1.35;min-width:0}
@@ -205,11 +207,14 @@
       <label class="small">Playlist link word <input id="plSlug" type="text" value="workout" style="flex:none;width:110px" aria-label="Word used in the playlist links"></label>
     </div>
     <p class="small" style="margin:2px 0 0">The link word goes in this playlist's web address — the player and your other projects find it by that word. Typing a name fills it in for you; tapping “Open” on a playlist below points these tools at that playlist.</p>
-    <div id="plList" style="margin-top:10px"></div>
+    <h3 class="plGroupHead">📺 YouTube</h3>
     <div class="row" style="margin-top:8px">
       <input id="plImportUrl" type="url" placeholder="Paste a YouTube playlist link (…list=…) — or several links at once, separated by spaces" aria-label="YouTube playlist link">
       <button id="plImport" class="gold" type="button">Import playlist</button>
     </div>
+    <div id="plListYt" style="margin-top:8px"></div>
+    <h3 class="plGroupHead">🎵 Your playlists</h3>
+    <div id="plList" style="margin-top:6px"></div>
     <div class="row" style="margin-top:8px">
       <button id="plAppendStable" type="button">Add this stable’s songs to the playlist</button>
       <button id="plOpen" type="button">Open playlist player</button>
@@ -921,18 +926,8 @@
       openShare([], pls);
     }).catch(function(){ msg("Those playlists could not be read — check your connection."); });
   }
-  function refreshPlaylists(){
-    fetch(withH("/api/playlist")).then(function(r){ return r.json(); }).then(function(j){
-      var box = $("plList"); box.innerHTML = "";
-      var list = (j && j.playlists) || [];
-      playlistDirCache = list;
-      if(!list.length){ box.innerHTML = "<p class=\"small\">No playlists yet — import one above and it will live here by name.</p>"; return; }
-      var h = document.createElement("p"); h.className = "small"; h.textContent = "Your playlists:"; box.appendChild(h);
-      var bar = document.createElement("div"); bar.className = "row"; bar.style.margin = "2px 0 4px";
-      var sb = document.createElement("button"); sb.type = "button"; sb.id = "plShareSel"; sb.textContent = "Share selected playlists"; sb.disabled = true;
-      sb.addEventListener("click", shareSelectedPlaylists);
-      bar.appendChild(sb); box.appendChild(bar);
-      list.forEach(function(p){
+  function isYtPlaylist(p){ return p.source === "youtube" || String(p.slug || "").indexOf("yt-") === 0; }
+  function plRow(p){
         var row = document.createElement("div"); row.className = "srow";
         var chk = document.createElement("input"); chk.type = "checkbox"; chk.className = "plChk"; chk.checked = plChecked.has(p.slug); chk.setAttribute("aria-label", "Select playlist to share");
         chk.addEventListener("change", function(){ if(chk.checked) plChecked.add(p.slug); else plChecked.delete(p.slug); paintPlShare(); });
@@ -947,7 +942,7 @@
             else msg("That playlist could not be read — try again.");
           }).catch(function(){ msg("That playlist could not be read — check your connection."); });
         });
-        btn("Open", function(){ $("plSlug").value = p.slug; $("plName").value = p.name; plEndpoints(); });
+        btn("Open", function(){ $("plSlug").value = p.slug; $("plName").value = p.name; plSlugTouched = true; plEndpoints(); });
         btn("▶ Player", function(){ window.open(playUrl("playlist=" + encodeURIComponent(p.slug)) || ("/play/playlist/" + encodeURIComponent(p.slug)), "_blank", "noopener"); });
         btn("Rename", function(){
           var nn = window.prompt("New name for this playlist:", p.name);
@@ -960,8 +955,25 @@
           fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: p.slug, action: "delete", h: HH.code || undefined }) })
             .then(function(){ sfx("soft"); $("plMsg").textContent = "Deleted “" + p.name + "” ✓."; refreshPlaylists(); });
         });
-        row.appendChild(b); box.appendChild(row);
-      });
+        row.appendChild(b);
+        return row;
+  }
+  function refreshPlaylists(){
+    fetch(withH("/api/playlist")).then(function(r){ return r.json(); }).then(function(j){
+      var list = (j && j.playlists) || [];
+      playlistDirCache = list;
+      var ytBox = $("plListYt"); ytBox.innerHTML = "";
+      var box = $("plList"); box.innerHTML = "";
+      var yt = list.filter(isYtPlaylist).sort(function(a, b){ return String(a.name).localeCompare(String(b.name)); });
+      var mine = list.filter(function(p){ return !isYtPlaylist(p); });
+      if(!yt.length) ytBox.innerHTML = "<p class=\"small\">No YouTube playlists yet — import one above and it files itself here, A–Z.</p>";
+      yt.forEach(function(p){ ytBox.appendChild(plRow(p)); });
+      var bar = document.createElement("div"); bar.className = "row"; bar.style.margin = "2px 0 4px";
+      var sb = document.createElement("button"); sb.type = "button"; sb.id = "plShareSel"; sb.textContent = "Share selected playlists"; sb.disabled = true;
+      sb.addEventListener("click", shareSelectedPlaylists);
+      bar.appendChild(sb); box.appendChild(bar);
+      if(!mine.length) box.innerHTML += "<p class=\"small\">Nothing here yet — playlists you build yourself (mixes, CSV imports, favorites) live in this group.</p>";
+      mine.forEach(function(p){ box.appendChild(plRow(p)); });
       paintPlShare();
     }).catch(function(){});
   }
