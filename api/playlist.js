@@ -20,7 +20,7 @@ const INDEX_PATH = (prefix) => prefix + 'playlists-index.json';
 
 async function load(prefix, slug) {
   const d = await readJson(PATH(prefix, slug), { playlist: slug, name: '', updated: null, songs: [] });
-  return { playlist: slug, name: String(d.name || ''), updated: d.updated || null, songs: Array.isArray(d.songs) ? d.songs : [] };
+  return { playlist: slug, name: String(d.name || ''), updated: d.updated || null, source: d.source || undefined, songs: Array.isArray(d.songs) ? d.songs : [] };
 }
 
 // The naming registry: every playlist has a human name ("Morning Workout")
@@ -34,7 +34,7 @@ async function loadIndex(prefix) {
 async function saveWithIndex(prefix, data) {
   const stored = await writeJson(PATH(prefix, data.playlist), data);
   const idx = (await loadIndex(prefix)).filter(p => p.slug !== data.playlist);
-  idx.push({ slug: data.playlist, name: data.name || data.playlist, count: data.songs.length, updated: data.updated });
+  idx.push({ slug: data.playlist, name: data.name || data.playlist, count: data.songs.length, updated: data.updated, source: data.source || undefined });
   idx.sort((a, b) => String(a.name).localeCompare(String(b.name)));
   await writeJson(INDEX_PATH(prefix), { playlists: idx });
   return stored;
@@ -128,7 +128,7 @@ export default async function handler(req, res) {
       const listId = (String(body.url || '').match(/[?&]list=([\w-]+)/) || [])[1] || '';
       const useSlug = body.slug ? slug : ('yt-' + listId.slice(0, 12).toLowerCase());
       const cur = await load(prefix, useSlug);
-      const data = { playlist: useSlug, name: name || out.title || cur.name || useSlug, updated: new Date().toISOString(), songs: out.songs.slice(0, MAX_SONGS) };
+      const data = { playlist: useSlug, name: name || out.title || cur.name || useSlug, updated: new Date().toISOString(), source: 'youtube', songs: out.songs.slice(0, MAX_SONGS) };
       const stored = await saveWithIndex(prefix, data);
       res.status(200).json({ ...data, total: data.songs.length, stored });
       return;
@@ -136,6 +136,11 @@ export default async function handler(req, res) {
     const incoming = (Array.isArray(body.songs) ? body.songs : []).map(v => cleanVideo(v)).filter(Boolean);
     let songs = incoming;
     let keepName = name;
+    let keepSource;
+    {
+      const cur0 = await load(prefix, slug);
+      keepSource = cur0.source || undefined;
+    }
     if (body.action === 'append') {
       const cur = await load(prefix, slug);
       keepName = name || cur.name || slug;
@@ -143,7 +148,7 @@ export default async function handler(req, res) {
       songs = cur.songs.concat(incoming.filter(s => !seen.has(s.provider + ':' + (s.id || s.url))));
     }
     songs = songs.slice(0, MAX_SONGS);
-    const data = { playlist: slug, name: keepName || slug, updated: new Date().toISOString(), songs };
+    const data = { playlist: slug, name: keepName || slug, updated: new Date().toISOString(), source: keepSource, songs };
     const stored = await saveWithIndex(prefix, data);
     res.status(200).json({ ...data, total: songs.length, stored });
     return;
