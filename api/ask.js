@@ -52,22 +52,31 @@ export default async function handler(req, res) {
     'USER SAYS: ' + text,
   ].join('\n');
 
-  try {
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(key), {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 500 } }),
-    });
-    const j = await r.json();
-    const out = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map(p => p.text || '').join('');
-    const m = out.match(/\{[\s\S]*\}/);
-    let parsed = null;
-    try { parsed = m ? JSON.parse(m[0]) : null; } catch (e) {}
-    if (!parsed || typeof parsed.say !== 'string') {
-      res.status(200).json({ say: "Sorry — I didn't quite catch that. Could you say it another way?", action: { type: 'none' } });
-      return;
-    }
-    res.status(200).json({ say: parsed.say.slice(0, 400), action: parsed.action || { type: 'none' } });
-  } catch (e) {
-    res.status(200).json({ say: 'My brain hiccuped — try me again in just a moment.', action: { type: 'none' } });
+  // Same transport as api/search.js's proven refineQuery: key in the
+  // x-goog-api-key header, lite model first, no output-token cap (a cap
+  // starves the thinking models and the JSON never arrives).
+  let out = '';
+  for (const model of ['gemini-3.5-flash-lite', 'gemini-2.5-flash']) {
+    try {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+      });
+      const j = await r.json();
+      out = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map(p => p.text || '').join('');
+      if (out) break;
+    } catch (e) { /* try the next model */ }
   }
+  const m = out.match(/\{[\s\S]*\}/);
+  let parsed = null;
+  try { parsed = m ? JSON.parse(m[0]) : null; } catch (e) {}
+  if (!parsed || typeof parsed.say !== 'string') {
+    // Salvage: if the model answered in prose, say its first sentence.
+    const prose = out.replace(/```[a-z]*|[{}\[\]"]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (prose) { res.status(200).json({ say: prose.slice(0, 220), action: { type: 'none' } }); return; }
+    res.status(200).json({ say: "Sorry — I didn't quite catch that. Could you say it another way?", action: { type: 'none' } });
+    return;
+  }
+  res.status(200).json({ say: parsed.say.slice(0, 400), action: parsed.action || { type: 'none' } });
 }
