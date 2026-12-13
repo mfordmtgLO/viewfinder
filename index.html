@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Viewfinder — Video Source</title>
+<title>Fetch Player</title>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<meta name="apple-mobile-web-app-title" content="Viewfinder">
+<meta name="apple-mobile-web-app-title" content="Fetch Player">
 <meta name="theme-color" content="#14161c">
 <script>try{ if(localStorage.getItem("vf-theme") === "light") document.documentElement.classList.add("light"); }catch(e){}</script>
 <link rel="manifest" href="/manifest.webmanifest">
@@ -35,6 +35,8 @@
   .vcard .b{display:flex;gap:5px;padding:6px 8px 9px}
   .vcard .b button{padding:5px 8px;font-size:12.5px}
   .srow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#12141a;border:1px solid #333845;border-radius:10px;padding:8px;margin:7px 0}
+  body.compact main section.card:not(#viewerCard):not(#pinCard){display:none !important}
+  body.compact header .sub{display:none}
   .srow img{width:86px;height:52px;object-fit:cover;border-radius:6px;background:#000;flex:none}
   .srow .t{flex:1 1 170px;font-size:14px;line-height:1.35;min-width:0}
   .srow .b{display:flex;gap:5px;flex-wrap:wrap;flex:1 1 100%}
@@ -76,8 +78,8 @@
 </head>
 <body>
 <header>
-  <img class="logoTap" src="/tree-logo.png" alt="Viewfinder tree logo" title="Tap to see the full logo" style="width:64px;height:64px;border-radius:14px;display:block;margin-bottom:8px;cursor:pointer">
-  <h1>🔭 Viewfinder</h1>
+  <img class="logoTap" src="/tree-logo.png" alt="Fetch Player tree logo" title="Tap to see the full logo" style="width:64px;height:64px;border-radius:14px;display:block;margin-bottom:8px;cursor:pointer">
+  <h1>🎵 Fetch Player</h1>
   <p class="sub">Describe a video, get 20, keep your picks in a stable — then serve them to any of your own players.</p>
   <p id="hdrWelcome" style="color:#c9a227;font-weight:700;margin:6px 0 0;font-size:15px"></p>
   <p class="small" id="hhBar" style="display:none;margin:4px 0 0">
@@ -90,7 +92,7 @@
 </header>
 <main>
   <section class="card" id="setupCard" style="display:none">
-    <h2>Set up your Viewfinder</h2>
+    <h2>Set up your Fetch Player</h2>
     <p class="small" style="margin-top:0">Type your name and the app makes your household — your own stables and playlists, under your own code. Add a second name if you share it. “Share this app” sends a fresh setup link for someone new; “Share my household” brings someone into this household.</p>
     <div class="row">
       <input id="suName1" type="text" placeholder="Your name — e.g. Kailand" aria-label="Your name">
@@ -103,9 +105,9 @@
     </div>
     <p class="small" id="suMsg"></p>
   </section>
-  <section class="card">
+  <section class="card" id="viewerCard">
     <div class="coverBox" id="coverBox"><img id="coverImg" alt="Album cover"></div>
-    <div class="playerWrap" id="playerWrap"><iframe id="player" title="Viewfinder player" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+    <div class="playerWrap" id="playerWrap"><iframe id="player" title="Fetch Player" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
     <audio id="audioPlayer" controls></audio>
     <p class="small" id="nowPlaying" style="margin:8px 0 0">Nothing playing yet — search below, or tap Play on any video.</p>
     <div class="row" style="margin-top:10px">
@@ -113,6 +115,23 @@
       <button id="pastePlay" class="gold" type="button">▶ Play it</button>
     </div>
     <p class="small" id="pasteMsg" style="margin:4px 0 0"></p>
+    <div class="row" style="margin-top:8px">
+      <button id="ppBtn" type="button">⏯ Play / Pause</button>
+      <button id="fsBtn" type="button">⛶ Full screen</button>
+      <button id="compactBtn" type="button">🗗 Compact viewer</button>
+    </div>
+  </section>
+
+  <section class="card" id="pinCard">
+    <h2>🎤 Ask Pin</h2>
+    <p class="small" style="margin-top:0">Pin fetches your music by voice. Try: “Load my Greta playlist”, “Shuffle Heart”, “Who has the song Age of Man?”, “Play my favorites.”</p>
+    <div class="row">
+      <button id="pinMic" class="gold" type="button">🎤 Talk to Pin</button>
+      <input id="pinText" type="text" placeholder="…or type to Pin" aria-label="Type a request to Pin">
+      <button id="pinSend" type="button">Ask</button>
+      <button id="pinMute" type="button" title="Pin's voice on or off">🔊</button>
+    </div>
+    <p class="small" id="pinSay" style="min-height:1.2em;margin-bottom:0"></p>
   </section>
 
   <section class="card" id="recentCard" style="display:none">
@@ -150,7 +169,7 @@
 
   <section class="card" id="mixCard">
     <h2>✨ AI Mix</h2>
-    <p class="small" style="margin-top:0">Describe a vibe and Viewfinder builds a whole playlist for you — several searches across YouTube and the Internet Archive, blended into one mix.</p>
+    <p class="small" style="margin-top:0">Describe a vibe and Fetch Player builds a whole playlist for you — several searches across YouTube and the Internet Archive, blended into one mix.</p>
     <div class="row">
       <input id="mixQ" type="text" placeholder="e.g. rainy sunday jazz, 90s road trip, mellow acoustic covers" aria-label="Describe the mix vibe">
       <button id="mixBtn" class="gold" type="button">Build my mix</button>
@@ -174,7 +193,7 @@
 
   <section class="card">
     <h2>📥 Shared with me</h2>
-    <p class="small" style="margin-top:0">Songs and playlists other Viewfinder users share with you land here. Adopt what you like into your own stable and playlists — the rest can be dismissed.</p>
+    <p class="small" style="margin-top:0">Songs and playlists other Fetch Player users share with you land here. Adopt what you like into your own stable and playlists — the rest can be dismissed.</p>
     <div id="inboxList"><p class="small">Nothing shared with you yet.</p></div>
   </section>
 
@@ -309,6 +328,130 @@
   $("pastePlay").addEventListener("click", pasteAndPlay);
   $("pasteUrl").addEventListener("paste", function(){ setTimeout(pasteAndPlay, 60); });
   $("pasteUrl").addEventListener("keydown", function(e){ if(e.key === "Enter") pasteAndPlay(); });
+  // ---------- Viewer controls: play/pause, full screen, compact ----------
+  var pinNow = null, ppPlaying = false, playlistDirCache = [];
+  function ytCmd(func){ var f = $("player"); if(f && f.contentWindow) f.contentWindow.postMessage(JSON.stringify({ event: "command", func: func, args: [] }), "*"); }
+  function pausePlayback(){ var ap = $("audioPlayer"); if(ap && ap.getAttribute("src") && !ap.paused) ap.pause(); else ytCmd("pauseVideo"); ppPlaying = false; }
+  function resumePlayback(){ var ap = $("audioPlayer"); if(ap && ap.getAttribute("src") && ap.paused) ap.play().catch(function(){}); else ytCmd("playVideo"); ppPlaying = true; }
+  $("ppBtn").addEventListener("click", function(){ if(ppPlaying) pausePlayback(); else resumePlayback(); });
+  function toggleCompact(){ var on = document.body.classList.toggle("compact"); $("compactBtn").textContent = on ? "🗗 Full view" : "🗗 Compact viewer"; if(on) window.scrollTo(0, 0); }
+  $("compactBtn").addEventListener("click", toggleCompact);
+  $("fsBtn").addEventListener("click", function(){
+    var el = $("viewerCard"), done = false;
+    try {
+      if(el.requestFullscreen){ el.requestFullscreen().catch(function(){ toggleCompact(); msg("Full screen isn't available on this device — compact viewer instead."); }); done = true; }
+      else if(el.webkitRequestFullscreen){ el.webkitRequestFullscreen(); done = true; }
+    } catch(e){}
+    if(!done){ toggleCompact(); msg("Full screen isn't available on this device — compact viewer instead."); }
+  });
+  // ---------- Pin: voice + typed requests, Gemini brain at /api/ask ----------
+  var pinPending = null, pinHistory = [], pinMuted = false;
+  try { pinMuted = localStorage.getItem("vf-pin-mute") === "1"; } catch(e){}
+  function paintPinMute(){ $("pinMute").textContent = pinMuted ? "🔇" : "🔊"; }
+  function pinSpeak(t, after){
+    $("pinSay").textContent = "Pin: " + t;
+    if(pinMuted || !("speechSynthesis" in window)){ if(after) setTimeout(after, 700); return; }
+    try {
+      speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(t);
+      var vs = speechSynthesis.getVoices(), v = null, i;
+      for(i = 0; i < vs.length; i++){ if(/samantha/i.test(vs[i].name)){ v = vs[i]; break; } }
+      if(!v) for(i = 0; i < vs.length; i++){ if(/female|zira|aria|jenny|google us english/i.test(vs[i].name)){ v = vs[i]; break; } }
+      if(!v) for(i = 0; i < vs.length; i++){ if(/^en[-_]/i.test(vs[i].lang)){ v = vs[i]; break; } }
+      if(v) u.voice = v;
+      u.pitch = 1.1; u.rate = 1.02;
+      if(after) u.onend = function(){ setTimeout(after, 250); };
+      speechSynthesis.speak(u);
+    } catch(e){ if(after) setTimeout(after, 700); }
+  }
+  $("pinMute").addEventListener("click", function(){ pinMuted = !pinMuted; try { localStorage.setItem("vf-pin-mute", pinMuted ? "1" : "0"); } catch(e){} if(pinMuted && "speechSynthesis" in window) speechSynthesis.cancel(); paintPinMute(); });
+  paintPinMute();
+  function pinListen(){
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if(!SR){ $("pinSay").textContent = "Voice input isn't available in this browser — type to Pin instead; she reads just as well."; $("pinText").focus(); return; }
+    var rec; try { rec = new SR(); } catch(e){ return; }
+    rec.lang = "en-US"; rec.interimResults = false; rec.maxAlternatives = 1;
+    $("pinMic").textContent = "👂 Listening…";
+    rec.onresult = function(e){ var t = (e.results[0][0].transcript || "").trim(); $("pinMic").textContent = "🎤 Talk to Pin"; if(t) pinAsk(t); };
+    rec.onerror = function(){ $("pinMic").textContent = "🎤 Talk to Pin"; };
+    rec.onend = function(){ $("pinMic").textContent = "🎤 Talk to Pin"; };
+    try { rec.start(); } catch(e){ $("pinMic").textContent = "🎤 Talk to Pin"; }
+  }
+  $("pinMic").addEventListener("click", pinListen);
+  $("pinSend").addEventListener("click", function(){ var t = $("pinText").value.trim(); if(t){ $("pinText").value = ""; pinAsk(t); } });
+  $("pinText").addEventListener("keydown", function(e){ if(e.key === "Enter") $("pinSend").click(); });
+  function albumOfSong(v){ return v.album || ""; }
+  function artistOfSong(v){ return v.albumArtist || (v.title && v.title.indexOf(" - ") > 0 ? v.title.split(" - ")[0] : ""); }
+  function liteSong(v){ var o = { title: v.title }; if(v.album) o.album = v.album; if(v.albumArtist) o.artist = v.albumArtist; return o; }
+  function buildCatalog(){
+    return {
+      playlists: playlistDirCache.map(function(p){ return { slug: p.slug, name: p.name, count: p.count }; }),
+      stableSongs: stable.filter(function(v){ return v.kind === "song"; }).map(liteSong).slice(0, 40),
+      favoriteSongs: favs.map(liteSong).slice(0, 80)
+    };
+  }
+  function pinState(){ return { page: "home", nowPlaying: pinNow ? { title: pinNow.title, artist: artistOfSong(pinNow), album: pinNow.album || "" } : null, pending: pinPending }; }
+  function scanPlaylistsFor(matchFn, cb){
+    var cands = [{ slug: "favorites", songs: favs }].concat(playlistDirCache.slice(0, 12).map(function(p){ return { slug: p.slug, songs: null }; }));
+    var i = 0;
+    function step(){
+      if(i >= cands.length){ cb(null, -1, null); return; }
+      var c = cands[i];
+      function scan(songs){
+        var idx = (songs || []).findIndex(matchFn);
+        if(idx >= 0) cb(c.slug, idx, songs); else { i++; step(); }
+      }
+      if(c.songs) scan(c.songs);
+      else fetch(withH("/api/playlist?slug=" + encodeURIComponent(c.slug) + "&full=1")).then(function(r){ return r.json(); }).then(function(j){ scan(j.songs || []); }).catch(function(){ i++; step(); });
+    }
+    step();
+  }
+  function pinExec(a){
+    if(!a || !a.type) return;
+    if(a.type === "clarify"){ pinPending = a.pending || null; return; }
+    if(a.type !== "none") pinPending = null;
+    var hh = HH.code ? "&h=" + encodeURIComponent(HH.code) : "";
+    if(a.type === "play_playlist" && a.slug){
+      location.href = "/play.html?playlist=" + encodeURIComponent(a.slug) + "&autoplay=1" + hh;
+    } else if(a.type === "play_album" && a.album){
+      scanPlaylistsFor(function(s){ return albumOfSong(s).toLowerCase() === String(a.album).toLowerCase(); }, function(slug){
+        if(slug) location.href = "/play.html?playlist=" + encodeURIComponent(slug) + "&album=" + encodeURIComponent(a.album) + hh;
+        else $("pinSay").textContent = "Pin: I couldn't find that album in your library after all.";
+      });
+    } else if(a.type === "shuffle_album" && a.album){
+      scanPlaylistsFor(function(s){ return albumOfSong(s).toLowerCase() === String(a.album).toLowerCase(); }, function(slug){
+        if(slug) location.href = "/play.html?playlist=" + encodeURIComponent(slug) + "&album=" + encodeURIComponent(a.album) + "&shuffle=1" + hh;
+        else $("pinSay").textContent = "Pin: I couldn't find that album in your library after all.";
+      });
+    } else if(a.type === "shuffle_artist" && a.artist){
+      location.href = "/play.html?artist=" + encodeURIComponent(a.artist) + "&shuffle=1" + hh;
+    } else if(a.type === "play_song" && a.title){
+      var needle = String(a.title).toLowerCase();
+      var hit = favs.find(function(s){ return String(s.title || "").toLowerCase().indexOf(needle) >= 0; }) || stable.find(function(s){ return String(s.title || "").toLowerCase().indexOf(needle) >= 0; });
+      if(hit){ play(hit); return; }
+      scanPlaylistsFor(function(s){ return String(s.title || "").toLowerCase().indexOf(needle) >= 0; }, function(slug, idx){
+        if(slug) location.href = "/play.html?playlist=" + encodeURIComponent(slug) + "&at=" + idx + hh;
+        else $("pinSay").textContent = "Pin: I couldn't find that song in your library after all.";
+      });
+    } else if(a.type === "search" && a.q){
+      setKind("song"); $("q").value = a.q; $("searchBtn").click();
+    } else if(a.type === "pause"){ pausePlayback(); }
+    else if(a.type === "resume"){ resumePlayback(); }
+  }
+  function pinAsk(text){
+    text = String(text || "").trim(); if(!text) return;
+    $("pinSay").textContent = "You: " + text;
+    pinHistory.push({ who: "user", text: text });
+    fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text, state: pinState(), catalog: buildCatalog(), history: pinHistory.slice(-6) }) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        var say = (j && j.say) || "Sorry — I didn't catch that.";
+        pinHistory.push({ who: "pin", text: say });
+        pinExec((j && j.action) || { type: "none" });
+        pinSpeak(say, function(){ if(pinPending) pinListen(); });
+      })
+      .catch(function(){ pinSpeak("I couldn't reach my brain — check the connection and try me again."); });
+  }
   // ---------- AI Mix ----------
   $("mixBtn").addEventListener("click", function(){
     var vibe = $("mixQ").value.trim(); if(!vibe){ $("mixMsg").textContent = "Describe the vibe first."; return; }
@@ -425,6 +568,7 @@
   function play(v){
     if(!v) return;
     recordRecent(v, { t: "play" });
+    pinNow = v; ppPlaying = true;
     var isSong = v.kind === "song";
     $("coverBox").className = "coverBox" + (isSong && (v.cover || v.thumb) ? " on" : "");
     if(isSong && (v.cover || v.thumb)) $("coverImg").src = v.cover || v.thumb;
@@ -438,7 +582,7 @@
       return;
     }
     ap.pause(); ap.removeAttribute("src"); ap.style.display = "none";
-    if(v.embed){ $("player").src = v.embed + (v.provider === "youtube" ? "?rel=0&autoplay=1" : ""); $("nowPlaying").textContent = "Now playing: " + v.title; }
+    if(v.embed){ $("player").src = v.embed + (v.provider === "youtube" ? "?rel=0&autoplay=1&enablejsapi=1" : ""); $("nowPlaying").textContent = "Now playing: " + v.title; }
     else { window.open(v.watch || v.url, "_blank", "noopener"); }
   }
   function paintThemeBtn(){ var b = $("themeBtn"); if(b) b.textContent = document.documentElement.classList.contains("light") ? "🌙 Dark mode" : "☀️ Light mode"; }
@@ -699,6 +843,7 @@
     fetch(withH("/api/playlist")).then(function(r){ return r.json(); }).then(function(j){
       var box = $("plList"); box.innerHTML = "";
       var list = (j && j.playlists) || [];
+      playlistDirCache = list;
       if(!list.length){ box.innerHTML = "<p class=\"small\">No playlists yet — import one above and it will live here by name.</p>"; return; }
       var h = document.createElement("p"); h.className = "small"; h.textContent = "Your playlists:"; box.appendChild(h);
       var bar = document.createElement("div"); bar.className = "row"; bar.style.margin = "2px 0 4px";
@@ -747,7 +892,7 @@
   $("channel").addEventListener("change", endpoints);
   // ---------- Sharing (Foodie-Friends-style: link delivers, inbox queues, adopt what you like) ----------
   var shareLink = "";
-  function shareFrom(){ return HH.people.length ? HH.people.join(" & ") : "A Viewfinder user"; }
+  function shareFrom(){ return HH.people.length ? HH.people.join(" & ") : "A Fetch Player user"; }
   function describeShare(songs, playlists){
     var parts = [];
     if(songs.length === 1) parts.push("1 song — " + songs[0].title);
@@ -774,14 +919,14 @@
   $("shareSheet").addEventListener("click", function(e){ if(e.target === $("shareSheet")) $("shareSheet").style.display = "none"; });
   $("ssCopy").addEventListener("click", function(){ copyText(shareLink, $("ssCopy")); });
   $("ssNative").addEventListener("click", function(){
-    if(navigator.share){ navigator.share({ title: "Viewfinder share", text: "Shared with you from Viewfinder: " + $("ssWhat").textContent, url: shareLink }).catch(function(){}); }
+    if(navigator.share){ navigator.share({ title: "Fetch Player share", text: "Shared with you from Fetch Player: " + $("ssWhat").textContent, url: shareLink }).catch(function(){}); }
     else { copyText(shareLink, $("ssNative")); msg("Share link copied — paste it wherever you like."); }
   });
   $("ssText").addEventListener("click", function(){
-    location.href = "sms:?&body=" + encodeURIComponent("Shared with you from Viewfinder: " + $("ssWhat").textContent + " — open this link and it lands in your Shared with me: " + shareLink);
+    location.href = "sms:?&body=" + encodeURIComponent("Shared with you from Fetch Player: " + $("ssWhat").textContent + " — open this link and it lands in your Shared with me: " + shareLink);
   });
   $("ssEmail").addEventListener("click", function(){
-    location.href = "mailto:?subject=" + encodeURIComponent("Viewfinder share from " + shareFrom()) + "&body=" + encodeURIComponent("Shared with you from Viewfinder: " + $("ssWhat").textContent + "\n\nOpen this link and it lands in your Shared with me queue in Viewfinder:\n" + shareLink);
+    location.href = "mailto:?subject=" + encodeURIComponent("Fetch Player share from " + shareFrom()) + "&body=" + encodeURIComponent("Shared with you from Fetch Player: " + $("ssWhat").textContent + "\n\nOpen this link and it lands in your Shared with me queue in Fetch Player:\n" + shareLink);
   });
   var inboxItems = [];
   function loadInbox(){
@@ -902,7 +1047,7 @@
     fetch("/api/share", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "inbox-add", h: HH.code || undefined, id: sid }) })
       .then(function(r){ return r.json(); })
       .then(function(j){
-        if(j && j.ok) msg("A share from " + (j.pkg ? j.pkg.from : "a Viewfinder user") + " was added to your Shared with me.");
+        if(j && j.ok) msg("A share from " + (j.pkg ? j.pkg.from : "a Fetch Player user") + " was added to your Shared with me.");
         else msg("That share link could not be opened — it may have been mistyped.");
         loadInbox();
         try { $("inboxList").scrollIntoView({ behavior: "smooth", block: "center" }); } catch(e){}
@@ -977,7 +1122,7 @@
   if("serviceWorker" in navigator){ navigator.serviceWorker.register("/sw.js").catch(function(){}); }
 </script>
 <div id="logoPop" style="display:none;position:fixed;inset:0;background:rgba(8,10,14,.94);z-index:300;align-items:center;justify-content:center;flex-direction:column;gap:12px;padding:18px">
-  <img src="/tree-logo-full.jpg" alt="Viewfinder tree logo, full size" style="max-width:94vw;max-height:86vh;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.5)">
+  <img src="/tree-logo-full.jpg" alt="Fetch Player tree logo, full size" style="max-width:94vw;max-height:86vh;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.5)">
   <div style="color:#fff;font-weight:700;font-size:.95rem">Tap anywhere to close</div>
 </div>
 <script>
