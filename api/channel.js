@@ -57,7 +57,7 @@ export default async function handler(req, res) {
     }
     const playlists = [];
     let pageToken = '';
-    while (playlists.length < 200) {
+    while (playlists.length < 600) {
       const pj = await api('playlists?part=snippet,contentDetails&channelId=' + encodeURIComponent(ch.id) + '&maxResults=50' + (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''));
       for (const it of (pj.items || [])) {
         const s = it.snippet || {};
