@@ -2,7 +2,7 @@
 // If no Blob store is connected yet, reads return the fallback and writes
 // report { stored:false } so the app still runs for searching and playing;
 // stables just will not persist until a store is connected.
-import { put, get } from '@vercel/blob';
+import { put, get, list } from '@vercel/blob';
 
 export async function readJson(pathname, fallback) {
   try {
@@ -12,6 +12,15 @@ export async function readJson(pathname, fallback) {
     return JSON.parse(text);
   } catch (e) {
     return fallback;
+  }
+}
+
+export async function listPaths(prefix) {
+  try {
+    const r = await list({ prefix, limit: 1000 });
+    return (r.blobs || []).map(b => b.pathname);
+  } catch (e) {
+    return [];
   }
 }
 
