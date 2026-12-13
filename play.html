@@ -479,8 +479,8 @@
     else if(a.type === "play_playlist" && a.slug){
       location.href = "/play.html?playlist=" + encodeURIComponent(a.slug) + "&autoplay=1" + hhQ;
     }
-    else if(a.type === "search" && a.q){
-      fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: a.q, kind: "song" }) })
+    else if((a.type === "search" && a.q) || (a.type === "dealers_choice" && (a.artist || a.q))){
+      fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: a.q || (a.artist + " songs"), kind: "song" }) })
         .then(function(r){ return r.json(); })
         .then(function(j){
           var vids = (j && j.videos) || [];
