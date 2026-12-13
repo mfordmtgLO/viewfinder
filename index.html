@@ -202,8 +202,9 @@
     <p class="small" style="margin-top:0">Playlists are the big collections — up to 5,000 songs each, as many playlists as you like. The fastest way to fill one: import a whole YouTube playlist by link.</p>
     <div class="row">
       <input id="plName" type="text" placeholder="Playlist name — e.g. Morning Workout" aria-label="Playlist name" style="flex:2">
-      <label class="small">Word for its links <input id="plSlug" type="text" value="workout" style="flex:none;width:110px" aria-label="Word used in the playlist links"></label>
+      <label class="small">Playlist link word <input id="plSlug" type="text" value="workout" style="flex:none;width:110px" aria-label="Word used in the playlist links"></label>
     </div>
+    <p class="small" style="margin:2px 0 0">The link word goes in this playlist's web address — the player and your other projects find it by that word. Typing a name fills it in for you; tapping “Open” on a playlist below points these tools at that playlist.</p>
     <div id="plList" style="margin-top:10px"></div>
     <div class="row" style="margin-top:8px">
       <input id="plImportUrl" type="url" placeholder="Paste a YouTube playlist link (…list=…) — or several links at once, separated by spaces" aria-label="YouTube playlist link">
@@ -779,6 +780,13 @@
     return null; // caller falls back to the pretty path
   }
   $("plSlug").addEventListener("change", plEndpoints);
+  var plSlugTouched = false;
+  $("plSlug").addEventListener("input", function(){ plSlugTouched = true; });
+  $("plName").addEventListener("input", function(){
+    if(plSlugTouched) return;
+    $("plSlug").value = $("plName").value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    plEndpoints();
+  });
   $("plImport").addEventListener("click", function(){
     var raw = $("plImportUrl").value.trim(); if(!raw){ $("plMsg").textContent = "Paste a YouTube playlist link first."; return; }
     var urls = raw.split(/\s+/).filter(function(t){ return t.indexOf("list=") >= 0; });
