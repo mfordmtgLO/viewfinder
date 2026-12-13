@@ -151,7 +151,7 @@ export default async function handler(req, res) {
       // so re-importing the same YouTube playlist refreshes it in place,
       // and take the name from the playlist's own YouTube title.
       const listId = (String(body.url || '').match(/[?&]list=([\w-]+)/) || [])[1] || '';
-      const useSlug = body.slug ? slug : ('yt-' + listId.slice(-12).toLowerCase());
+      const useSlug = body.slug ? slug : ('yt-' + listId.slice(0, 2).toLowerCase() + '-' + listId.slice(-10).toLowerCase());
       const cur = await load(prefix, useSlug);
       const data = { playlist: useSlug, name: name || out.title || cur.name || useSlug, updated: new Date().toISOString(), source: 'youtube', songs: out.songs.slice(0, MAX_SONGS) };
       const stored = await saveWithIndex(prefix, data);
