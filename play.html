@@ -8,6 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Viewfinder">
 <meta name="theme-color" content="#000000">
+<script>try{ if(localStorage.getItem("vf-theme") === "light") document.documentElement.classList.add("light"); }catch(e){}</script>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>Viewfinder Player</title>
@@ -48,9 +49,21 @@
   .vrow .grip{flex:none;font-size:20px;line-height:1;color:#a7a294;padding:10px 4px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
   .vrow input[type=checkbox]{flex:none;width:22px;height:22px;accent-color:#c9a227}
   .vrow.dragging{opacity:.9;box-shadow:0 10px 28px rgba(0,0,0,.65);position:relative;z-index:5;background:#222635}
+  /* Light mode — MyMealPlanner's exact schema (the video frame itself stays black) */
+  html.light body{background:#F7F1DE;color:#1C2733}
+  html.light #themeBtn{background:#FFFFFF !important;color:#0B2240 !important;border-color:#E4DCC6 !important}
+  html.light #plControls input,html.light #plControls select{background:#FFFFFF;color:#1C2733;border-color:#E4DCC6}
+  html.light #plControls button,html.light #plEditBar button{background:#FFFFFF;color:#0B2240;border-color:#E4DCC6}
+  html.light #plCount{color:#5B6B7C !important}
+  html.light #plEditMsg{color:#5B6B7C !important}
+  html.light .vcard{background:#FFFDF6;border-color:#E4DCC6;color:#1C2733}
+  html.light .vrow{background:#FFFDF6;border-color:#E4DCC6}
+  html.light .vrow .grip{color:#5B6B7C}
+  html.light input[type=checkbox]{accent-color:#E8B33C}
 </style>
 </head>
 <body>
+<div style="text-align:right;padding:8px 10px 0"><button id="themeBtn" type="button" style="background:#2a2e3c;color:#f2f0e9;border:1px solid #454b5e;border-radius:9px;padding:6px 12px;font-size:13px;cursor:pointer">☀️ Light mode</button></div>
 <div class="coverBox" id="coverBox"><img id="coverImg" alt="Album cover"></div>
 <div class="playerWrap" id="playerWrap"><iframe id="player" title="Viewfinder player" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
 <audio id="audioPlayer" controls></audio>
@@ -77,6 +90,13 @@
 <div class="rail" id="rail"></div>
 <script>
   var params = new URLSearchParams(location.search);
+  function paintThemeBtn(){ var b = document.getElementById("themeBtn"); if(b) b.textContent = document.documentElement.classList.contains("light") ? "🌙 Dark mode" : "☀️ Light mode"; }
+  document.getElementById("themeBtn").addEventListener("click", function(){
+    var on = document.documentElement.classList.toggle("light");
+    try { localStorage.setItem("vf-theme", on ? "light" : "dark"); } catch(e){}
+    paintThemeBtn();
+  });
+  paintThemeBtn();
   var slug = params.get("slug");
   var channel = params.get("channel");
   var hh = params.get("h") || "";
