@@ -93,11 +93,117 @@ async function archiveSearch(terms) {
   return out;
 }
 
+async function mixPhrases(q) {
+  const fallback = [q, q + ' live', q + ' greatest hits', q + ' classics'];
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) return fallback;
+  try {
+    const prompt = 'Turn this music vibe into 5 short search phrases for finding songs (a mix of artist names and genre/era/mood phrases). Return ONLY a JSON array of 5 strings, no other text. Vibe: ' + q;
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(key), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7, maxOutputTokens: 300 } }),
+    });
+    const j = await r.json();
+    const text = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map(p => p.text || '').join('');
+    const m = text.match(/\[[\s\S]*\]/);
+    const arr = m ? JSON.parse(m[0]) : [];
+    const clean = arr.map(s => String(s).trim()).filter(Boolean).slice(0, 5);
+    return clean.length >= 3 ? clean : fallback;
+  } catch (e) { return fallback; }
+}
+
+async function mixYoutube(phrase, ytKey) {
+  const u = 'https://youtube.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=10&q='
+    + encodeURIComponent(phrase + ' (song — official audio)') + '&key=' + encodeURIComponent(ytKey);
+  const r = await fetch(u);
+  const j = await r.json();
+  if (!r.ok) return [];
+  return (j.items || []).map(it => {
+    const id = it.id && it.id.videoId;
+    if (!id) return null;
+    const sn = it.snippet || {};
+    const thumb = ((sn.thumbnails || {}).high || (sn.thumbnails || {}).medium || {}).url || '';
+    return ytVideo(id, sn.title || 'YouTube song', thumb, 'song');
+  }).filter(Boolean);
+}
+
+// AI Mix: one vibe description -> several search angles -> one playlist's
+// worth of songs, interleaved for variety. Archive runs on every phrase
+// (free); YouTube search runs on the first three phrases (each search
+// costs the same quota, so a mix costs at most three searches).
+async function mixSearch(q) {
+  const phrases = await mixPhrases(q);
+  const ytKey = process.env.YOUTUBE_API_KEY;
+  const buckets = [];
+  for (let i = 0; i < phrases.length; i++) {
+    let bucket = [];
+    try { bucket = bucket.concat(await archiveSearch(phrases[i])); } catch (e) {}
+    if (ytKey && i < 3) { try { bucket = bucket.concat(await mixYoutube(phrases[i], ytKey)); } catch (e) {} }
+    buckets.push(bucket);
+  }
+  const seen = new Set(); const out = [];
+  let added = true;
+  while (out.length < 30 && added) {
+    added = false;
+    for (const b of buckets) {
+      if (out.length >= 30) break;
+      while (b.length) {
+        const v = b.shift();
+        const k = v.provider + ':' + (v.id || v.url);
+        if (!seen.has(k)) { seen.add(k); out.push(v); added = true; break; }
+      }
+    }
+  }
+  return out;
+}
+
+function csvWords(s, n) {
+  return String(s || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length >= 3).slice(0, n);
+}
+
+// CSV import matching: one row (artist + title) -> one playable song.
+// Archive first (free): the title words must be in the item title, and
+// the artist must appear in the title or the creator field.
+async function csvMatchArchive(artist, title) {
+  const tw = csvWords(title, 4);
+  if (!tw.length) return null;
+  const u = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent('title:(' + tw.join(' ') + ') AND mediatype:audio')
+    + '&fl[]=identifier&fl[]=title&fl[]=creator&rows=5&output=json';
+  const r = await fetch(u);
+  const j = await r.json();
+  const docs = ((j.response || {}).docs || []).filter(d => d && d.identifier);
+  if (!docs.length) return null;
+  const aw = csvWords(artist, 3);
+  const doc = docs.find(d => {
+    const c = String(Array.isArray(d.creator) ? d.creator.join(' ') : (d.creator || '')).toLowerCase();
+    const t = String(d.title || '').toLowerCase();
+    return aw.length && aw.some(w => c.includes(w) || t.includes(w));
+  }) || docs[0];
+  const mr = await fetch('https://archive.org/metadata/' + encodeURIComponent(doc.identifier));
+  const mj = await mr.json();
+  const files = (mj.files || []).filter(f => f && /\.mp3$/i.test(f.name || '') && /mp3/i.test(f.format || ''));
+  if (!files.length) return null;
+  files.sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }));
+  const pick = files.find(f => { const ft = String(f.title || '').toLowerCase(); return tw.some(w => ft.includes(w)); }) || files[0];
+  const creator = doc.creator ? String(Array.isArray(doc.creator) ? doc.creator[0] : doc.creator).slice(0, 80) : '';
+  const img = 'https://archive.org/services/img/' + doc.identifier;
+  const track = String(pick.title || '').trim();
+  return {
+    title: ((creator ? creator + ' - ' : '') + (track || title)).slice(0, 200),
+    provider: 'audio', kind: 'song', id: doc.identifier,
+    watch: 'https://archive.org/details/' + doc.identifier,
+    embed: null,
+    url: 'https://archive.org/download/' + doc.identifier + '/' + encodeURIComponent(pick.name),
+    thumb: img, cover: img,
+    album: String(doc.title || '').slice(0, 120), albumArtist: creator,
+  };
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') { res.status(405).json({ error: 'POST only' }); return; }
   const q = String((req.body && req.body.q) || '').trim().slice(0, 300);
   const kind = (req.body && req.body.kind) === 'song' ? 'song' : 'video';
-  if (!q && !((req.body && req.body.source) === 'archive' && req.body.albumId)) { res.status(400).json({ error: 'Describe the video you want first.' }); return; }
+  if (!q && !((req.body && req.body.source) === 'archive' && req.body.albumId) && !(req.body && (req.body.mode === 'csv' || req.body.mode === 'mix'))) { res.status(400).json({ error: 'Describe the video you want first.' }); return; }
   if ((req.body && req.body.source) === 'archive' && req.body.albumId) {
     const id = String(req.body.albumId).replace(/[^\w.-]/g, '').slice(0, 120);
     try {
@@ -125,6 +231,37 @@ export default async function handler(req, res) {
       res.status(200).json({ name, songs });
     } catch (e) {
       res.status(200).json({ error: 'archive_error', diag: String(e && e.message || e), songs: [] });
+    }
+    return;
+  }
+  if (req.body && req.body.mode === 'csv') {
+    const rowsIn = Array.isArray(req.body.rows) ? req.body.rows.slice(0, 25) : [];
+    const ytKey = process.env.YOUTUBE_API_KEY;
+    let ytBudget = 25;
+    const results = new Array(rowsIn.length);
+    for (let g = 0; g < rowsIn.length; g += 5) {
+      const group = rowsIn.slice(g, g + 5);
+      await Promise.all(group.map(async (row, gi) => {
+        const artist = String((row && row.artist) || '').slice(0, 100);
+        const title = String((row && row.title) || '').slice(0, 150);
+        let song = null;
+        try { song = await csvMatchArchive(artist, title); } catch (e) {}
+        if (!song && ytKey && ytBudget > 0) {
+          ytBudget--;
+          try { const vids = await mixYoutube((artist + ' ' + title).trim(), ytKey); song = vids[0] || null; } catch (e) {}
+        }
+        results[g + gi] = { artist, title, song };
+      }));
+    }
+    res.status(200).json({ csv: true, results });
+    return;
+  }
+  if (req.body && req.body.mode === 'mix') {
+    try {
+      const songs = await mixSearch(q);
+      res.status(200).json({ mix: true, songs, queryUsed: q });
+    } catch (e) {
+      res.status(200).json({ mix: true, songs: [], error: 'mix_failed', diag: String((e && e.message) || e).slice(0, 200) });
     }
     return;
   }
