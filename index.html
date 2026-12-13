@@ -48,8 +48,8 @@
   .modeBtn.on{background:#c9a227;border-color:#c9a227;color:#17181d;font-weight:600}
   .small{color:#a7a294;font-size:13px;line-height:1.5}
   code{background:#12141a;border:1px solid #333845;border-radius:6px;padding:1px 6px;font-size:12.5px;word-break:break-all}
-  #shareSheet{display:none;position:fixed;inset:0;background:rgba(8,10,14,.72);z-index:290;align-items:flex-end;justify-content:center}
-  #shareSheet .ssCard{background:#1e212b;border:1px solid #333845;border-radius:16px 16px 0 0;padding:16px;width:100%;max-width:560px;max-height:86vh;overflow-y:auto}
+  #shareSheet,#plSheet{display:none;position:fixed;inset:0;background:rgba(8,10,14,.72);z-index:290;align-items:flex-end;justify-content:center}
+  #shareSheet .ssCard,#plSheet .ssCard{background:#1e212b;border:1px solid #333845;border-radius:16px 16px 0 0;padding:16px;width:100%;max-width:560px;max-height:86vh;overflow-y:auto}
   .chip{display:inline-block;background:#2a2e3c;border:1px solid #454b5e;border-radius:999px;padding:2px 9px;font-size:12px;color:#f2f0e9}
   .inboxItem{border:1px solid #333845;border-radius:10px;padding:9px;margin:8px 0;background:#12141a}
   .inboxItem .t{font-size:14px;line-height:1.35}
@@ -174,6 +174,14 @@
     <p class="small" style="margin:8px 0 0">Whoever opens the link gets this in their “Shared with me” — they adopt what they like into their own stable and playlists.</p>
   </div>
 </div>
+<div id="plSheet">
+  <div class="ssCard">
+    <h3 style="margin:0 0 6px">Add to playlist</h3>
+    <p class="small" id="psWhat" style="margin:0 0 8px"></p>
+    <div id="psList"></div>
+    <div class="row" style="margin-top:10px"><button id="psClose" type="button">Cancel</button></div>
+  </div>
+</div>
 <script>
   var stable = [];
   var HH = { code: "", people: [] };
@@ -276,6 +284,7 @@
       btn("▶ Play", function(){ play(v); });
       btn("Send →", function(){ sendTo(v); });
       btn("Share", function(){ openShare([v], []); });
+      btn("Add to playlist", function(){ openPlSheet(v); });
       btn("Copy link", function(x){ copyText(v.watch || v.url, x); });
       btn("Copy embed", function(x){ copyText(v.embed || "", x); });
       if(v.id) btn("Copy ID", function(x){ copyText(v.id, x); });
@@ -540,6 +549,51 @@
       });
       box.appendChild(wrap);
     });
+  }
+  // ---------- Add to playlist (from a stable song) ----------
+  var psSong = null;
+  function closePlSheet(){ $("plSheet").style.display = "none"; }
+  $("psClose").addEventListener("click", closePlSheet);
+  $("plSheet").addEventListener("click", function(e){ if(e.target === $("plSheet")) closePlSheet(); });
+  function openPlSheet(v){
+    psSong = v;
+    $("psWhat").textContent = v.title;
+    var list = $("psList"); list.innerHTML = "<p class=\"small\">Loading your playlists…</p>";
+    $("plSheet").style.display = "flex";
+    fetch(withH("/api/playlist")).then(function(r){ return r.json(); }).then(function(j){
+      var pls = ((j && j.playlists) || []).slice().sort(function(a, b){ return String(a.name).localeCompare(String(b.name)); });
+      list.innerHTML = "";
+      if(!pls.length){ var none = document.createElement("p"); none.className = "small"; none.textContent = "No playlists yet — create the first one:"; list.appendChild(none); }
+      pls.forEach(function(p){
+        var row = document.createElement("div"); row.className = "srow inline"; row.style.cursor = "pointer";
+        var t = document.createElement("div"); t.className = "t"; t.textContent = "🎵 " + p.name + " · " + p.count + " songs"; row.appendChild(t);
+        row.addEventListener("click", function(){ addSongToPlaylist(p); });
+        list.appendChild(row);
+      });
+      var nr = document.createElement("div"); nr.className = "srow inline"; nr.style.cursor = "pointer";
+      var nt = document.createElement("div"); nt.className = "t"; nt.textContent = "＋ New playlist…"; nr.appendChild(nt);
+      nr.addEventListener("click", function(){
+        var name = window.prompt("Name the new playlist:");
+        if(!name || !name.trim()) return;
+        fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: slugifyLocal(name.trim()), name: name.trim(), songs: [psSong], h: HH.code || undefined }) })
+          .then(function(r){ return r.json(); })
+          .then(function(j){ closePlSheet(); if(j && !j.error){ msg("Created “" + name.trim() + "” and added “" + psSong.title + "”."); refreshPlaylists(); } else msg("That playlist could not be created — try again."); })
+          .catch(function(){ msg("That playlist could not be created — check your connection."); });
+      });
+      list.appendChild(nr);
+    }).catch(function(){ list.innerHTML = "<p class=\"small\">Could not load your playlists — check your connection.</p>"; });
+  }
+  function addSongToPlaylist(p){
+    fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "append", slug: p.slug, songs: [psSong], h: HH.code || undefined }) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        closePlSheet();
+        if(j && !j.error){
+          if(typeof j.total === "number" && j.total <= p.count) msg("“" + psSong.title + "” is already in “" + p.name + "”.");
+          else { msg("Added “" + psSong.title + "” to “" + p.name + "”."); refreshPlaylists(); }
+        } else msg("That song could not be added — try again.");
+      })
+      .catch(function(){ msg("That song could not be added — check your connection."); });
   }
   function initShare(){
     var params = new URLSearchParams(location.search);
