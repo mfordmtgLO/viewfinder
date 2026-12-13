@@ -10,7 +10,7 @@
 //        YouTube playlist by link. Cheap on quota: playlistItems.list is
 //        1 unit per 50 songs (a search is 100), so bulk comes in by
 //        import and pasted links, not by searching song by song.
-import { readJson, writeJson } from './_blob.js';
+import { readJson, writeJson, listPaths } from './_blob.js';
 import { cleanVideo, slugify, ytVideo } from './_video.js';
 import { nsPrefix } from './_households.js';
 
@@ -87,7 +87,32 @@ export default async function handler(req, res) {
 
   if (req.method === 'GET') {
     if (!req.query.slug) { // no slug = list every playlist (the directory)
-      res.status(200).json({ playlists: await loadIndex(nsPrefix(req.query.h)) });
+      const prefix = nsPrefix(req.query.h);
+      const idx = await loadIndex(prefix);
+      // Self-heal: the index is a read-modify-write blob, and Blob reads
+      // can lag writes — during a bulk import, later writes can clobber
+      // entries earlier ones added. The playlist DOCS are the truth:
+      // merge in any doc the index is missing and persist the repair.
+      try {
+        const paths = await listPaths(prefix + 'playlist-');
+        const have = new Set(idx.map(p => p.slug));
+        let healed = false;
+        for (const path of paths) {
+          if (!path.endsWith('.json')) continue;
+          const slug = path.slice((prefix + 'playlist-').length, -5);
+          if (!slug || have.has(slug)) continue;
+          const doc = await load(prefix, slug);
+          if (doc.songs.length || doc.name) {
+            idx.push({ slug, name: doc.name || slug, count: doc.songs.length, updated: doc.updated, source: doc.source || undefined });
+            healed = true;
+          }
+        }
+        if (healed) {
+          idx.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+          writeJson(INDEX_PATH(prefix), { playlists: idx });
+        }
+      } catch (e) {}
+      res.status(200).json({ playlists: idx });
       return;
     }
     const slug = slugify(req.query.slug || 'main', 'main');
