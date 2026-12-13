@@ -6,12 +6,12 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<meta name="apple-mobile-web-app-title" content="Viewfinder">
+<meta name="apple-mobile-web-app-title" content="Fetch Player">
 <meta name="theme-color" content="#000000">
 <script>try{ if(localStorage.getItem("vf-theme") === "light") document.documentElement.classList.add("light"); }catch(e){}</script>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<title>Viewfinder Player</title>
+<title>Fetch Player</title>
 <style>
   *{box-sizing:border-box}
   body{margin:0;background:#000;color:#f2f0e9;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
@@ -55,6 +55,11 @@
   .vcard.now{border-color:#c9a227;box-shadow:0 0 0 1px #c9a227}
   .vrow.now{border-color:#c9a227;box-shadow:0 0 0 1px #c9a227}
   #resumeBar button{background:#2a2e3c;color:#f2f0e9;border:1px solid #454b5e;border-radius:9px;padding:7px 12px;font-size:13.5px;cursor:pointer}
+  body.compact #plControls, body.compact #wall, body.compact #rail, body.compact #resumeBar{display:none !important}
+  html.light #pinBar button{background:#FFFFFF;color:#0B2240;border-color:#E4DCC6}
+  html.light #pinBar #pinMic{background:#E8B33C;border-color:#E8B33C;color:#0B2240}
+  html.light #pinText{background:#FFFFFF !important;border-color:#E4DCC6 !important;color:#1C2733 !important}
+  html.light #pinSay{color:#5B6B7C !important}
   .favBtn{background:none;border:none;font-size:16px;cursor:pointer;padding:2px 4px;flex:none}
   /* Light mode — MyMealPlanner's exact schema (the video frame itself stays black) */
   html.light body{background:#F7F1DE;color:#1C2733}
@@ -80,11 +85,12 @@
 <body>
 <div style="text-align:right;padding:8px 10px 0"><button id="themeBtn" type="button" style="background:#2a2e3c;color:#f2f0e9;border:1px solid #454b5e;border-radius:9px;padding:6px 12px;font-size:13px;cursor:pointer">☀️ Light mode</button></div>
 <div class="coverBox" id="coverBox"><img id="coverImg" alt="Album cover"></div>
-<div class="playerWrap" id="playerWrap"><iframe id="player" title="Viewfinder player" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+<div class="playerWrap" id="playerWrap"><iframe id="player" title="Fetch Player" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
 <audio id="audioPlayer" controls></audio>
 <div id="plName" style="display:none;padding:8px 14px 0;font-size:15px;font-weight:700;color:#c9a227"></div>
 <div id="title">Loading…</div>
 <div id="navBar">
+  <button id="btnPP" type="button">⏯ Play / Pause</button>
   <button id="btnPrev" type="button">⏮ Prev</button>
   <button id="btnNext" type="button">⏭ Next</button>
   <button id="btnLoop" type="button">🔁 Loop: Off</button>
@@ -95,6 +101,17 @@
 <div id="resumeBar" style="display:none;padding:8px 12px 0;gap:8px;align-items:center;flex-wrap:wrap">
   <span id="resumeTxt" style="font-size:13.5px;color:#a7a294"></span>
   <button id="resumeBtn" type="button">▶ Resume</button>
+</div>
+<div id="pinBar" style="padding:10px 12px 0">
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    <button id="pinMic" type="button" style="background:#c9a227;border:1px solid #c9a227;color:#17181d;font-weight:600;border-radius:9px;padding:9px 13px;font-size:14px;cursor:pointer">🎤 Talk to Pin</button>
+    <input id="pinText" type="text" placeholder="…or type to Pin — “shuffle this album”, “who sings Age of Man?”" aria-label="Type a request to Pin" style="flex:1;min-width:170px;background:#12141a;border:1px solid #333845;border-radius:9px;color:#f2f0e9;padding:9px 11px;font-size:14px">
+    <button id="pinSend" type="button" style="background:#2a2e3c;color:#f2f0e9;border:1px solid #454b5e;border-radius:9px;padding:9px 13px;font-size:14px;cursor:pointer">Ask</button>
+    <button id="pinMute" type="button" title="Pin's voice on or off" style="background:#2a2e3c;border:1px solid #454b5e;border-radius:9px;padding:9px 11px;font-size:14px;cursor:pointer">🔊</button>
+    <button id="fsBtn" type="button" style="background:#2a2e3c;color:#f2f0e9;border:1px solid #454b5e;border-radius:9px;padding:9px 13px;font-size:14px;cursor:pointer">⛶ Full screen</button>
+    <button id="compactBtn" type="button" style="background:#2a2e3c;color:#f2f0e9;border:1px solid #454b5e;border-radius:9px;padding:9px 13px;font-size:14px;cursor:pointer">🗗 Compact</button>
+  </div>
+  <p id="pinSay" style="color:#a7a294;font-size:13.5px;min-height:1.2em;margin:6px 0 0"></p>
 </div>
 <div id="plControls">
   <input id="plFilter" type="search" placeholder="Filter this playlist — artist, song…" aria-label="Filter playlist">
@@ -198,6 +215,7 @@
     if(!v){ document.getElementById("title").textContent = "Nothing is being served here yet."; return; }
     document.getElementById("title").textContent = v.title || "";
     paintNav();
+    ppPlaying = true;
     if(resumeKey && queueIdx >= 0){ try { localStorage.setItem(resumeKey, String(queueIdx)); } catch(e){} }
     if(recentCtx) recordRecent(v, { t: recentCtx.t, slug: recentCtx.slug, idx: queueIdx });
     if(onSongChange) onSongChange();
@@ -249,9 +267,7 @@
     paintNav();
     if(queue.length && queueIdx >= 0){ currentEmbed = ""; setVideo(queue[queueIdx]); }
   });
-  document.getElementById("btnSleep").addEventListener("click", function(){
-    var cycle = ["", "15", "30", "45", "60", "end"];
-    var next = cycle[(cycle.indexOf(sleepMode) + 1) % cycle.length];
+  function applySleep(next){
     if(sleepTimer){ clearInterval(sleepTimer); sleepTimer = null; }
     sleepMode = next;
     if(next && next !== "end"){
@@ -260,7 +276,171 @@
     }
     paintSleep();
     if(queue.length && queueIdx >= 0 && queue[queueIdx].provider === "youtube"){ currentEmbed = ""; setVideo(queue[queueIdx]); }
+  }
+  document.getElementById("btnSleep").addEventListener("click", function(){
+    var cycle = ["", "15", "30", "45", "60", "end"];
+    applySleep(cycle[(cycle.indexOf(sleepMode) + 1) % cycle.length]);
   });
+  // ---- Basic viewer controls: play/pause, full screen, compact ----
+  var ppPlaying = true;
+  function ytCmdP(func){ var f = document.getElementById("player"); if(f && f.contentWindow) f.contentWindow.postMessage(JSON.stringify({ event: "command", func: func, args: [] }), "*"); }
+  function pausePlaybackP(){ var ap = document.getElementById("audioPlayer"); if(ap && ap.getAttribute("src") && !ap.paused) ap.pause(); else ytCmdP("pauseVideo"); ppPlaying = false; }
+  function resumePlaybackP(){ var ap = document.getElementById("audioPlayer"); if(ap && ap.getAttribute("src") && ap.paused) ap.play().catch(function(){}); else ytCmdP("playVideo"); ppPlaying = true; }
+  document.getElementById("btnPP").addEventListener("click", function(){ if(ppPlaying) pausePlaybackP(); else resumePlaybackP(); });
+  function toggleCompactP(){ var on = document.body.classList.toggle("compact"); document.getElementById("compactBtn").textContent = on ? "🗗 Full view" : "🗗 Compact"; if(on) window.scrollTo(0, 0); }
+  document.getElementById("compactBtn").addEventListener("click", toggleCompactP);
+  document.getElementById("fsBtn").addEventListener("click", function(){
+    var el = document.getElementById("playerWrap"), done = false;
+    try {
+      if(el.requestFullscreen){ el.requestFullscreen().catch(function(){ toggleCompactP(); }); done = true; }
+      else if(el.webkitRequestFullscreen){ el.webkitRequestFullscreen(); done = true; }
+    } catch(e){}
+    if(!done) toggleCompactP();
+  });
+  // ---- Pin: voice + typed requests, Gemini brain at /api/ask ----
+  var pinPending = null, pinHistory = [], pinMuted = false, pinDir = null;
+  try { pinMuted = localStorage.getItem("vf-pin-mute") === "1"; } catch(e){}
+  function paintPinMuteP(){ document.getElementById("pinMute").textContent = pinMuted ? "🔇" : "🔊"; }
+  function pinSpeak(t, after){
+    document.getElementById("pinSay").textContent = "Pin: " + t;
+    if(pinMuted || !("speechSynthesis" in window)){ if(after) setTimeout(after, 700); return; }
+    try {
+      speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(t);
+      var vs = speechSynthesis.getVoices(), v = null, i;
+      for(i = 0; i < vs.length; i++){ if(/samantha/i.test(vs[i].name)){ v = vs[i]; break; } }
+      if(!v) for(i = 0; i < vs.length; i++){ if(/female|zira|aria|jenny|google us english/i.test(vs[i].name)){ v = vs[i]; break; } }
+      if(!v) for(i = 0; i < vs.length; i++){ if(/^en[-_]/i.test(vs[i].lang)){ v = vs[i]; break; } }
+      if(v) u.voice = v;
+      u.pitch = 1.1; u.rate = 1.02;
+      if(after) u.onend = function(){ setTimeout(after, 250); };
+      speechSynthesis.speak(u);
+    } catch(e){ if(after) setTimeout(after, 700); }
+  }
+  document.getElementById("pinMute").addEventListener("click", function(){ pinMuted = !pinMuted; try { localStorage.setItem("vf-pin-mute", pinMuted ? "1" : "0"); } catch(e){} if(pinMuted && "speechSynthesis" in window) speechSynthesis.cancel(); paintPinMuteP(); });
+  paintPinMuteP();
+  function pinListen(){
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    var mic = document.getElementById("pinMic");
+    if(!SR){ document.getElementById("pinSay").textContent = "Voice input isn't available in this browser — type to Pin instead; she reads just as well."; document.getElementById("pinText").focus(); return; }
+    var rec; try { rec = new SR(); } catch(e){ return; }
+    rec.lang = "en-US"; rec.interimResults = false; rec.maxAlternatives = 1;
+    mic.textContent = "👂 Listening…";
+    rec.onresult = function(e){ var t = (e.results[0][0].transcript || "").trim(); mic.textContent = "🎤 Talk to Pin"; if(t) pinAsk(t); };
+    rec.onerror = function(){ mic.textContent = "🎤 Talk to Pin"; };
+    rec.onend = function(){ mic.textContent = "🎤 Talk to Pin"; };
+    try { rec.start(); } catch(e){ mic.textContent = "🎤 Talk to Pin"; }
+  }
+  document.getElementById("pinMic").addEventListener("click", pinListen);
+  document.getElementById("pinSend").addEventListener("click", function(){ var t = document.getElementById("pinText").value.trim(); if(t){ document.getElementById("pinText").value = ""; pinAsk(t); } });
+  document.getElementById("pinText").addEventListener("keydown", function(e){ if(e.key === "Enter") document.getElementById("pinSend").click(); });
+  function songArtist(v){ return v.albumArtist || (v.title && v.title.indexOf(" - ") > 0 ? v.title.split(" - ")[0] : ""); }
+  function songAlbum(v){ return v.album || ""; }
+  function liteSongP(v){ var o = { title: v.title }; if(v.album) o.album = v.album; if(v.albumArtist) o.artist = v.albumArtist; return o; }
+  function shuffleArr(a){ for(var i = a.length - 1; i > 0; i--){ var k = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[k]; a[k] = t; } return a; }
+  function buildPinCatalog(){
+    var cat = { playlists: [], currentPlaylistSongs: [] };
+    if(pinDir) cat.playlists = pinDir.map(function(p){ return { slug: p.slug, name: p.name, count: p.count }; });
+    if(typeof allSongs !== "undefined" && allSongs) cat.currentPlaylistSongs = allSongs.map(liteSongP).slice(0, 400);
+    return cat;
+  }
+  function pinStateP(){
+    var cur = queue[queueIdx];
+    return { page: "player", playlistName: (typeof plDisplayName !== "undefined" && plDisplayName) || params.get("playlist") || params.get("slug") || "", nowPlaying: cur ? { title: cur.title, artist: songArtist(cur), album: songAlbum(cur) } : null, pending: pinPending };
+  }
+  function fetchDir(cb){
+    if(pinDir){ cb(pinDir); return; }
+    fetch(withH("/api/playlist")).then(function(r){ return r.json(); }).then(function(j){ pinDir = (j && j.playlists) || []; cb(pinDir); }).catch(function(){ pinDir = []; cb(pinDir); });
+  }
+  function gatherArtist(artist, cb){
+    var needle = String(artist || "").toLowerCase(); if(!needle){ cb([]); return; }
+    var found = [];
+    function take(songs){ (songs || []).forEach(function(s){ if(songArtist(s).toLowerCase().indexOf(needle) >= 0 || String(s.title || "").toLowerCase().indexOf(needle) >= 0) found.push(s); }); }
+    if(typeof allSongs !== "undefined" && allSongs) take(allSongs);
+    take(queue);
+    fetchDir(function(dir){
+      var others = dir.filter(function(p){ return p.slug !== params.get("playlist"); }).slice(0, 10);
+      var i = 0;
+      function step(){
+        if(i >= others.length){ var seen = {}; cb(found.filter(function(s){ var k = favKey(s); if(seen[k]) return false; seen[k] = 1; return true; })); return; }
+        fetch(withH("/api/playlist?slug=" + encodeURIComponent(others[i].slug) + "&full=1")).then(function(r){ return r.json(); }).then(function(j){ take(j.songs || []); i++; step(); }).catch(function(){ i++; step(); });
+      }
+      step();
+    });
+  }
+  function pinExecP(a){
+    if(!a || !a.type) return;
+    if(a.type === "clarify"){ pinPending = a.pending || null; return; }
+    if(a.type !== "none") pinPending = null;
+    var hhQ = hh ? "&h=" + encodeURIComponent(hh) : "";
+    if(a.type === "next") stepQueue(1);
+    else if(a.type === "prev") stepQueue(-1);
+    else if(a.type === "pause") pausePlaybackP();
+    else if(a.type === "resume") resumePlaybackP();
+    else if(a.type === "loop"){ if(loopOn !== !!a.on) document.getElementById("btnLoop").click(); }
+    else if(a.type === "sleep"){ applySleep(a.minutes ? String(a.minutes) : "end"); }
+    else if(a.type === "shuffle_album"){
+      var alb = a.album || songAlbum(queue[queueIdx] || {});
+      var pool = (typeof allSongs !== "undefined" && allSongs && allSongs.length ? allSongs : queue).filter(function(s){ return songAlbum(s).toLowerCase() === String(alb).toLowerCase(); });
+      if(pool.length){ queue = shuffleArr(pool.slice()); queueIdx = 0; setVideo(queue[0]); scrollToViewer(); }
+    }
+    else if(a.type === "shuffle_artist" && a.artist){
+      gatherArtist(a.artist, function(songs){
+        if(songs.length){ queue = shuffleArr(songs.slice()); queueIdx = 0; setVideo(queue[0]); scrollToViewer(); document.getElementById("plName").textContent = "🎲 " + a.artist + " — shuffled"; document.getElementById("plName").style.display = "block"; }
+      });
+    }
+    else if(a.type === "play_album" && a.album){
+      var poolA = (typeof allSongs !== "undefined" && allSongs ? allSongs : []).filter(function(s){ return songAlbum(s).toLowerCase() === String(a.album).toLowerCase(); });
+      if(poolA.length){ queue = poolA.slice(); queueIdx = 0; setVideo(queue[0]); scrollToViewer(); }
+      else {
+        // not in this playlist — find the playlist that holds it and go there
+        fetchDir(function(dir){
+          var i = 0;
+          function step(){
+            if(i >= dir.length) return;
+            fetch(withH("/api/playlist?slug=" + encodeURIComponent(dir[i].slug) + "&full=1")).then(function(r){ return r.json(); }).then(function(j){
+              if(((j && j.songs) || []).some(function(s){ return songAlbum(s).toLowerCase() === String(a.album).toLowerCase(); })) location.href = "/play.html?playlist=" + encodeURIComponent(dir[i].slug) + "&album=" + encodeURIComponent(a.album) + hhQ;
+              else { i++; step(); }
+            }).catch(function(){ i++; step(); });
+          }
+          step();
+        });
+      }
+    }
+    else if(a.type === "play_song" && a.title){
+      var needle = String(a.title).toLowerCase();
+      var poolS = (typeof allSongs !== "undefined" && allSongs && allSongs.length ? allSongs : queue);
+      var idx = poolS.findIndex(function(s){ return String(s.title || "").toLowerCase().indexOf(needle) >= 0; });
+      if(idx >= 0){ queue = poolS.slice(); queueIdx = idx; setVideo(queue[idx]); scrollToViewer(); }
+    }
+    else if(a.type === "play_playlist" && a.slug){
+      location.href = "/play.html?playlist=" + encodeURIComponent(a.slug) + "&autoplay=1" + hhQ;
+    }
+    else if(a.type === "search" && a.q){
+      fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: a.q, kind: "song" }) })
+        .then(function(r){ return r.json(); })
+        .then(function(j){
+          var vids = (j && j.videos) || [];
+          if(vids.length){ var at = queue.length ? queueIdx + 1 : 0; queue = queue.slice(0, at).concat(vids, queue.slice(at)); queueIdx = at; setVideo(queue[queueIdx]); scrollToViewer(); }
+        }).catch(function(){});
+    }
+  }
+  function pinAsk(text){
+    text = String(text || "").trim(); if(!text) return;
+    document.getElementById("pinSay").textContent = "You: " + text;
+    pinHistory.push({ who: "user", text: text });
+    fetchDir(function(){
+      fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text, state: pinStateP(), catalog: buildPinCatalog(), history: pinHistory.slice(-6) }) })
+        .then(function(r){ return r.json(); })
+        .then(function(j){
+          var say = (j && j.say) || "Sorry — I didn't catch that.";
+          pinHistory.push({ who: "pin", text: say });
+          pinExecP((j && j.action) || { type: "none" });
+          pinSpeak(say, function(){ if(pinPending) pinListen(); });
+        })
+        .catch(function(){ pinSpeak("I couldn't reach my brain — check the connection and try me again."); });
+    });
+  }
   document.getElementById("btnMore").addEventListener("click", function(){
     var cur = queue[queueIdx]; if(!cur) return;
     var artist = cur.albumArtist || (cur.title && cur.title.indexOf(" - ") > 0 ? cur.title.split(" - ")[0] : "") || cur.album || "";
@@ -425,6 +605,13 @@
           });
         }
       }
+      var albumParam = params.get("album");
+      if(albumParam){
+        var pool = allSongs.filter(function(s){ return songAlbum(s).toLowerCase() === String(albumParam).toLowerCase(); });
+        if(pool.length){ queue = params.get("shuffle") === "1" ? shuffleArr(pool.slice()) : pool.slice(); queueIdx = 0; setVideo(queue[0]); }
+      } else if(params.get("autoplay") === "1" && queueIdx < 0 && viewSongs.length){
+        queue = viewSongs.slice(); queueIdx = 0; setVideo(queue[0]);
+      }
     }).catch(function(){ document.getElementById("title").textContent = "Could not load this playlist."; });
     document.getElementById("plFilter").addEventListener("input", applyView);
     document.getElementById("plSort").addEventListener("change", function(){ sortMode = this.value; savePrefs(); applyView(); });
@@ -448,14 +635,14 @@
       editMsg("Preparing your share link…");
       var fromP = hh ? fetch("/api/household?h=" + encodeURIComponent(hh)).then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; }) : Promise.resolve(null);
       fromP.then(function(hhj){
-        var from = hhj && hhj.people && hhj.people.length ? hhj.people.join(" & ") : "A Viewfinder user";
+        var from = hhj && hhj.people && hhj.people.length ? hhj.people.join(" & ") : "A Fetch Player user";
         fetch("/api/share", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create", from: from, songs: songs }) })
           .then(function(r){ return r.json(); })
           .then(function(j){
             if(!j || !j.id){ editMsg("That share could not be created — try again."); return; }
             var link = location.origin + "/?share=" + j.id;
             var what = songs.length === 1 ? ("1 song — " + songs[0].title) : (songs.length + " songs");
-            if(navigator.share){ navigator.share({ title: "Viewfinder share", text: "Shared with you from Viewfinder: " + what, url: link }).then(function(){ editMsg("Share sent."); }).catch(function(){ editMsg("Share link: " + link); }); }
+            if(navigator.share){ navigator.share({ title: "Fetch Player share", text: "Shared with you from Fetch Player: " + what, url: link }).then(function(){ editMsg("Share sent."); }).catch(function(){ editMsg("Share link: " + link); }); }
             else if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(link).then(function(){ editMsg("Share link copied: " + link); }).catch(function(){ editMsg("Share link: " + link); }); }
             else editMsg("Share link: " + link);
           })
@@ -467,6 +654,16 @@
       queue = allSongs.slice();
       for(var i = queue.length - 1; i > 0; i--){ var k = Math.floor(Math.random() * (i + 1)); var tmp = queue[i]; queue[i] = queue[k]; queue[k] = tmp; }
       queueIdx = 0; setVideo(queue[0]);
+    });
+  } else if(params.get("artist")){
+    var artistParam = params.get("artist");
+    var pnA = document.getElementById("plName");
+    pnA.textContent = "🎲 " + artistParam + " — shuffled";
+    pnA.style.display = "block";
+    document.getElementById("title").textContent = "Fetching every " + artistParam + " song in the library…";
+    gatherArtist(artistParam, function(songs){
+      if(songs.length){ queue = shuffleArr(songs.slice()); queueIdx = 0; setVideo(queue[0]); }
+      else document.getElementById("title").textContent = "No songs by " + artistParam + " in the library yet.";
     });
   } else if(channel){
     function loadOut(){
