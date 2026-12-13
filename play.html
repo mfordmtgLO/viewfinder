@@ -70,6 +70,7 @@
 <div id="plEditBar">
   <label><input type="checkbox" id="plSelAll"> Select all shown</label>
   <button id="plDelSel" type="button" disabled>Delete selected</button>
+  <button id="plShareSel" type="button" disabled>Share selected</button>
   <span id="plEditMsg" style="color:#a7a294;font-size:13px"></span>
 </div>
 <div class="wall" id="wall"></div>
@@ -138,6 +139,9 @@
       var btn = document.getElementById("plDelSel");
       btn.disabled = n === 0;
       btn.textContent = n ? ("Delete selected (" + n + ")") : "Delete selected";
+      var sb = document.getElementById("plShareSel");
+      sb.disabled = n === 0;
+      sb.textContent = n ? ("Share selected (" + n + ")") : "Share selected";
       var all = document.getElementById("plSelAll");
       all.checked = viewSongs.length > 0 && viewSongs.every(function(v){ return checked.has(v); });
     }
@@ -236,6 +240,26 @@
       checked.clear();
       saveSongs("Deleted. " + allSongs.length + " songs left in this playlist.");
       applyView();
+    });
+    document.getElementById("plShareSel").addEventListener("click", function(){
+      var songs = allSongs.filter(function(v){ return checked.has(v); });
+      if(!songs.length) return;
+      editMsg("Preparing your share link…");
+      var fromP = hh ? fetch("/api/household?h=" + encodeURIComponent(hh)).then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; }) : Promise.resolve(null);
+      fromP.then(function(hhj){
+        var from = hhj && hhj.people && hhj.people.length ? hhj.people.join(" & ") : "A Viewfinder user";
+        fetch("/api/share", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create", from: from, songs: songs }) })
+          .then(function(r){ return r.json(); })
+          .then(function(j){
+            if(!j || !j.id){ editMsg("That share could not be created — try again."); return; }
+            var link = location.origin + "/?share=" + j.id;
+            var what = songs.length === 1 ? ("1 song — " + songs[0].title) : (songs.length + " songs");
+            if(navigator.share){ navigator.share({ title: "Viewfinder share", text: "Shared with you from Viewfinder: " + what, url: link }).then(function(){ editMsg("Share sent."); }).catch(function(){ editMsg("Share link: " + link); }); }
+            else if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(link).then(function(){ editMsg("Share link copied: " + link); }).catch(function(){ editMsg("Share link: " + link); }); }
+            else editMsg("Share link: " + link);
+          })
+          .catch(function(){ editMsg("That share could not be created — check your connection."); });
+      });
     });
     document.getElementById("plShuffle").addEventListener("click", function(){
       if(!allSongs.length) return;
