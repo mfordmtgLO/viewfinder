@@ -10,7 +10,7 @@
 //        YouTube playlist by link. Cheap on quota: playlistItems.list is
 //        1 unit per 50 songs (a search is 100), so bulk comes in by
 //        import and pasted links, not by searching song by song.
-import { readJson, writeJson, listPaths } from './_blob.js';
+import { readJson, readJsonWithStatus, writeJson, listPaths } from './_blob.js';
 import { cleanVideo, slugify, ytVideo } from './_video.js';
 import { nsPrefix } from './_households.js';
 
@@ -36,8 +36,8 @@ async function saveWithIndex(prefix, data) {
   const idx = (await loadIndex(prefix)).filter(p => p.slug !== data.playlist);
   idx.push({ slug: data.playlist, name: data.name || data.playlist, count: data.songs.length, updated: data.updated, source: data.source || undefined });
   idx.sort((a, b) => String(a.name).localeCompare(String(b.name)));
-  await writeJson(INDEX_PATH(prefix), { playlists: idx });
-  return stored;
+  const indexStored = await writeJson(INDEX_PATH(prefix), { playlists: idx });
+  return stored && indexStored;
 }
 
 async function removeFromIndex(prefix, slug) {
@@ -88,12 +88,15 @@ export default async function handler(req, res) {
   if (req.method === 'GET') {
     if (!req.query.slug) { // no slug = list every playlist (the directory)
       const prefix = nsPrefix(req.query.h);
-      const idx = await loadIndex(prefix);
-      // Self-heal: the index is a read-modify-write blob, and Blob reads
-      // can lag writes — during a bulk import, later writes can clobber
-      // entries earlier ones added. The playlist DOCS are the truth:
-      // merge in any doc the index is missing and persist the repair.
-      try {
+      const indexRead = await readJsonWithStatus(INDEX_PATH(prefix), { playlists: [] });
+      if (!indexRead.ok) { res.status(200).json({ playlists: [], storageOk: false }); return; }
+      const idx = Array.isArray(indexRead.value.playlists) ? indexRead.value.playlists : [];
+      // Self-heal is an explicit, rare repair (?heal=1), never a per-load
+      // habit: listing the store and reading every doc the index is
+      // missing burned the Hobby operation allowance on 2026-12-13.
+      // Normal loads read the index only; the client's fresh-receipt
+      // merge covers propagation lag after an import.
+      if (req.query.heal === '1') try {
         const paths = await listPaths(prefix + 'playlist-');
         const have = new Set(idx.map(p => p.slug));
         let healed = false;
@@ -109,10 +112,10 @@ export default async function handler(req, res) {
         }
         if (healed) {
           idx.sort((a, b) => String(a.name).localeCompare(String(b.name)));
-          writeJson(INDEX_PATH(prefix), { playlists: idx });
+          await writeJson(INDEX_PATH(prefix), { playlists: idx });
         }
       } catch (e) {}
-      res.status(200).json({ playlists: idx });
+      res.status(200).json({ playlists: idx, storageOk: true });
       return;
     }
     const slug = slugify(req.query.slug || 'main', 'main');
