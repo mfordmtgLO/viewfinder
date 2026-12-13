@@ -58,13 +58,14 @@
   <p class="small" id="hhBar" style="display:none;margin:4px 0 0">
     Household code: <code id="hhCode"></code>
     <button id="shareBtn" type="button" style="padding:4px 10px;font-size:12.5px;margin-left:6px">↗ Share this app</button>
+    <button id="shareHhBtn" type="button" style="padding:4px 10px;font-size:12.5px">↗ Share my household</button>
     <button id="switchBtn" type="button" style="padding:4px 10px;font-size:12.5px">Switch household</button>
   </p>
 </header>
 <main>
   <section class="card" id="setupCard" style="display:none">
     <h2>Set up your Viewfinder</h2>
-    <p class="small" style="margin-top:0">Type your name and the app makes your household — your own stables and playlists, under your own code. Add a second name if you share it. Anyone who opens your share link joins this same household.</p>
+    <p class="small" style="margin-top:0">Type your name and the app makes your household — your own stables and playlists, under your own code. Add a second name if you share it. “Share this app” sends a fresh setup link for someone new; “Share my household” brings someone into this household.</p>
     <div class="row">
       <input id="suName1" type="text" placeholder="Your name — e.g. Kailand" aria-label="Your name">
       <input id="suName2" type="text" placeholder="Second name (optional)" aria-label="Second name, optional">
@@ -381,9 +382,14 @@
     }).catch(function(){ $("suMsg").textContent = "Could not look that code up — check your connection."; });
   });
   $("shareBtn").addEventListener("click", function(){
-    var link = location.origin + "/?h=" + HH.code;
+    var link = location.origin + "/";
     copyText(link, $("shareBtn"));
-    msg("Share link copied: " + link + " — whoever opens it joins your household.");
+    msg("App link copied: " + link + " — whoever opens it gets a fresh setup and makes their own household.");
+  });
+  $("shareHhBtn").addEventListener("click", function(){
+    var link = location.origin + "/?h=" + HH.code;
+    copyText(link, $("shareHhBtn"));
+    msg("Household link copied: " + link + " — whoever opens it joins your household.");
   });
   $("switchBtn").addEventListener("click", function(){
     if(!window.confirm("Switch household on this device? Your current household stays saved under its code.")) return;
