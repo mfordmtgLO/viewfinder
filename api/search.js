@@ -29,7 +29,8 @@ async function refineQuery(q) {
 // result item (a single, an album, a live show) is expanded into its
 // tracks, capped so one search stays one screenful.
 async function archiveSearch(terms) {
-  const q = '(' + terms + ') AND mediatype:audio';
+  const safe = String(terms).replace(/[()":\\]/g, ' ').replace(/\s+/g, ' ').trim();
+  const q = '(title:(' + safe + ') OR creator:(' + safe + ')) AND mediatype:audio';
   const u = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent(q)
     + '&fl[]=identifier&fl[]=title&fl[]=creator&rows=8&sort[]=downloads+desc&output=json';
   const r = await fetch(u);
@@ -61,6 +62,7 @@ async function archiveSearch(terms) {
           embed: null,
           url: 'https://archive.org/download/' + d.identifier + '/' + encodeURIComponent(f.name),
           thumb: img, cover: img,
+          album: itemTitle, albumArtist: creator,
         });
       }
     } catch (e) { /* skip an item that will not resolve */ }
@@ -73,6 +75,36 @@ export default async function handler(req, res) {
   const q = String((req.body && req.body.q) || '').trim().slice(0, 300);
   const kind = (req.body && req.body.kind) === 'song' ? 'song' : 'video';
   if (!q) { res.status(400).json({ error: 'Describe the video you want first.' }); return; }
+  if ((req.body && req.body.source) === 'archive' && req.body.albumId) {
+    const id = String(req.body.albumId).replace(/[^\w.-]/g, '').slice(0, 120);
+    try {
+      const mr = await fetch('https://archive.org/metadata/' + encodeURIComponent(id));
+      const mj = await mr.json();
+      const md = mj.metadata || {};
+      const files = (mj.files || []).filter(f => f && /\.mp3$/i.test(f.name || '') && /mp3/i.test(f.format || ''));
+      files.sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }));
+      const itemTitle = String(md.title || id).slice(0, 120);
+      const creator = md.creator ? String(Array.isArray(md.creator) ? md.creator[0] : md.creator).slice(0, 80) : '';
+      const name = (creator ? creator + ' - ' : '') + itemTitle;
+      const img = 'https://archive.org/services/img/' + id;
+      const songs = files.slice(0, 500).map(f => {
+        const track = String(f.title || '').trim();
+        return {
+          title: String(files.length > 1 ? (name + ' — ' + (track || String(f.name).replace(/\.mp3$/i, ''))) : (track || itemTitle)).slice(0, 200),
+          provider: 'audio', kind: 'song', id: id,
+          watch: 'https://archive.org/details/' + id,
+          embed: null,
+          url: 'https://archive.org/download/' + id + '/' + encodeURIComponent(f.name),
+          thumb: img, cover: img,
+          album: itemTitle, albumArtist: creator,
+        };
+      });
+      res.status(200).json({ name, songs });
+    } catch (e) {
+      res.status(200).json({ error: 'archive_error', diag: String(e && e.message || e), songs: [] });
+    }
+    return;
+  }
   if ((req.body && req.body.source) === 'archive') {
     const queryUsed = await refineQuery(q);
     try {
