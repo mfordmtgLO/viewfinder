@@ -219,6 +219,8 @@
     $("coverBox").className = "coverBox" + (isSong && (v.cover || v.thumb) ? " on" : "");
     if(isSong && (v.cover || v.thumb)) $("coverImg").src = v.cover || v.thumb;
     $("playerWrap").className = "playerWrap" + (isSong ? " compact" : "");
+    var viewTarget = (isSong && (v.cover || v.thumb)) ? $("coverBox") : $("playerWrap");
+    try { viewTarget.scrollIntoView({ behavior: "smooth", block: "start" }); } catch(e){ window.scrollTo(0, 0); }
     var ap = $("audioPlayer");
     if(v.provider === "audio"){
       $("player").src = ""; ap.src = v.url; ap.style.display = "block"; ap.play().catch(function(){});

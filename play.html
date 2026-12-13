@@ -112,6 +112,11 @@
   document.getElementById("audioPlayer").addEventListener("ended", function(){
     if(queue.length && queueIdx >= 0 && queueIdx < queue.length - 1){ queueIdx++; setVideo(queue[queueIdx]); }
   });
+  function scrollToViewer(){
+    var cb = document.getElementById("coverBox");
+    var t = (cb.className.indexOf("on") >= 0) ? cb : document.getElementById("playerWrap");
+    try { t.scrollIntoView({ behavior: "smooth", block: "start" }); } catch(e){ window.scrollTo(0, 0); }
+  }
   var playlist = params.get("playlist");
   if(playlist){
     document.getElementById("plControls").style.display = "flex";
@@ -202,7 +207,7 @@
           row.appendChild(cb);
           if(v.cover || v.thumb){ var im = document.createElement("img"); im.src = v.cover || v.thumb; im.alt = ""; row.appendChild(im); }
           var sp = document.createElement("span"); sp.className = "vt"; sp.textContent = v.title;
-          sp.addEventListener("click", function(){ queue = viewSongs.slice(); queueIdx = i; setVideo(v); });
+          sp.addEventListener("click", function(){ queue = viewSongs.slice(); queueIdx = i; setVideo(v); scrollToViewer(); });
           row.appendChild(sp);
           attachDrag(row, grip, v);
           wall.appendChild(row);
@@ -214,7 +219,7 @@
         var b = document.createElement("button"); b.type = "button"; b.className = "vcard";
         if(v.cover || v.thumb){ var im = document.createElement("img"); im.src = v.cover || v.thumb; im.alt = ""; b.appendChild(im); }
         var sp = document.createElement("span"); sp.textContent = v.title; b.appendChild(sp);
-        b.addEventListener("click", function(){ queue = viewSongs.slice(); queueIdx = i; setVideo(v); });
+        b.addEventListener("click", function(){ queue = viewSongs.slice(); queueIdx = i; setVideo(v); scrollToViewer(); });
         wall.appendChild(b);
       });
     }
@@ -284,7 +289,7 @@
         var b = document.createElement("button"); b.type = "button"; b.className = "vcard";
         if(v.thumb){ var im = document.createElement("img"); im.src = v.thumb; im.alt = ""; if(v.kind === "song"){ im.style.height = "150px"; } b.appendChild(im); }
         var sp = document.createElement("span"); sp.textContent = v.title; b.appendChild(sp);
-        b.addEventListener("click", function(){ queueIdx = i; setVideo(v); });
+        b.addEventListener("click", function(){ queueIdx = i; setVideo(v); scrollToViewer(); });
         rail.appendChild(b);
       });
     }).catch(function(){ document.getElementById("title").textContent = "Could not load this stable."; });
