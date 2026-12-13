@@ -135,10 +135,34 @@ the `watch` link.
    it the app still searches and plays, but stables only last on the device.)
 4. **Keys.** In the Vercel project: **Settings → Environment Variables**, add:
    - `YOUTUBE_API_KEY` — free, see below.
-   - `GEMINI_API_KEY` — free, from [Google AI Studio](https://aistudio.google.com/apikey).
-     (Optional: without it, search uses your words exactly as typed.)
+   - `GEMINI_API_KEY` — free, see below.
    Then redeploy once (Deployments → ⋯ → Redeploy) so the keys take effect.
 5. Open your deployment URL and build your stable.
+
+### The keys — both free, no subscription, no credit card
+
+You do **not** need a Google AI Studio subscription (or any paid Google
+plan) to run your own Viewfinder. Both keys come from free tiers, and
+each copy of the app uses its **own** keys — never share a key through a
+repo or a chat; get your own, it takes minutes.
+
+**Gemini key (free tier).** Gemini's only job in Viewfinder is turning
+your plain-words description into a tight search query — one tiny call
+per search — so the free tier is far more than this app can use.
+
+1. Go to [aistudio.google.com](https://aistudio.google.com) and sign in
+   with any Google account.
+2. Click **Get API key → Create API key**. The key is made on the spot
+   (a Google Cloud project is created behind the scenes; you never have
+   to touch it). No billing setup, no credit card.
+3. Paste the key as `GEMINI_API_KEY` in step 4 above.
+
+Safety nets, built in:
+
+- **No Gemini key at all?** Viewfinder still works — search just uses
+  your words exactly as typed.
+- **Hit the free-tier limit someday?** Same thing: searches keep
+  working, just without the Gemini polish until the limit resets.
 
 ### Getting a YouTube API key (free)
 
