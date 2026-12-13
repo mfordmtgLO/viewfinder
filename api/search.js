@@ -29,29 +29,40 @@ async function refineQuery(q) {
 // result item (a single, an album, a live show) is expanded into its
 // tracks, capped so one search stays one screenful.
 async function archiveSearch(terms) {
-  const q = '(' + terms + ') AND mediatype:audio';
-  const u = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent(q)
-    + '&fl[]=identifier&fl[]=title&fl[]=creator&rows=12&output=json';
-  const r = await fetch(u);
-  const j = await r.json();
-  // Relevance gate: the archive's loose text match lets popular items in
-  // on a passing mention (a podcast outranked the Grateful Dead on
-  // downloads). Keep only items whose title or artist actually carries
-  // the search words — an artist match counts double.
-  const words = String(terms).toLowerCase().split(/\s+/).filter(w => w.length >= 3);
-  const docs = ((j.response || {}).docs || []).filter(d => {
-    if (!d || !d.identifier) return false;
-    if (!words.length) return true;
-    const title = String(d.title || '').toLowerCase();
-    const creator = String(Array.isArray(d.creator) ? d.creator.join(' ') : (d.creator || '')).toLowerCase();
-    let score = 0;
-    for (const w of words) { if (creator.includes(w)) score += 2; if (title.includes(w)) score += 1; }
-    return score >= 2;
-  }).slice(0, 8);
+  const fetchDocs = async (q, rows) => {
+    const u = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent(q)
+      + '&fl[]=identifier&fl[]=title&fl[]=creator&rows=' + rows + '&output=json';
+    const r = await fetch(u);
+    const j = await r.json();
+    return ((j.response || {}).docs || []).filter(d => d && d.identifier);
+  };
+  // Stage 1 (precise): the first two words of the description are almost
+  // always the artist — require them in the title or the artist field.
+  // The archive's loose full-text search ranks radio junk that merely
+  // mentions the words above actual music, so it is only a backstop.
+  const clean = String(terms).replace(/[()":\\]/g, ' ');
+  const first2 = clean.split(/\s+/).filter(Boolean).slice(0, 2).join(' ');
+  let docs = [];
+  if (first2) docs = await fetchDocs('(creator:(' + first2 + ') OR title:(' + first2 + ')) AND mediatype:audio', 12);
+  if (docs.length < 3) {
+    // Stage 2 (backstop): loose search + a relevance gate — an item only
+    // survives if its title or artist carries the search words (an
+    // artist match counts double).
+    const words = String(terms).toLowerCase().split(/\s+/).filter(w => w.length >= 3);
+    const loose = await fetchDocs('(' + terms + ') AND mediatype:audio', 30);
+    docs = loose.filter(d => {
+      if (!words.length) return true;
+      const title = String(d.title || '').toLowerCase();
+      const creator = String(Array.isArray(d.creator) ? d.creator.join(' ') : (d.creator || '')).toLowerCase();
+      let score = 0;
+      for (const w of words) { if (creator.includes(w)) score += 2; if (title.includes(w)) score += 1; }
+      return score >= 2;
+    });
+  }
+  docs = docs.slice(0, 8);
   const out = [];
   for (const d of docs) {
     if (out.length >= 24) break;
-    if (!d || !d.identifier) continue;
     try {
       const mr = await fetch('https://archive.org/metadata/' + encodeURIComponent(d.identifier));
       const mj = await mr.json();
