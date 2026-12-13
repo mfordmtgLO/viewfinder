@@ -245,6 +245,7 @@
       <button id="chGo" class="gold" type="button">Open channel</button>
     </div>
     <div id="chSaved" style="margin-top:8px"></div>
+    <div id="chPlayer" style="margin-top:10px"></div>
     <div id="chBody" style="margin-top:10px"></div>
     <p class="small" id="chMsg"></p>
   </section>
@@ -984,6 +985,21 @@
       })
       .catch(function(){ $("chMsg").textContent = "Import failed — check your connection."; btn.disabled = false; btn.textContent = was; });
   }
+  function chPlay(pl){
+    var box = $("chPlayer"); box.innerHTML = "";
+    var frame = document.createElement("div"); frame.className = "playerWrap";
+    var f = document.createElement("iframe");
+    f.src = "https://www.youtube-nocookie.com/embed?listType=playlist&list=" + encodeURIComponent(pl.id) + "&autoplay=1";
+    f.title = pl.title; f.allow = "autoplay; encrypted-media; picture-in-picture"; f.allowFullscreen = true; f.referrerPolicy = "strict-origin-when-cross-origin";
+    frame.appendChild(f); box.appendChild(frame);
+    var bar = document.createElement("div"); bar.className = "row"; bar.style.marginTop = "6px";
+    var cap = document.createElement("span"); cap.className = "small"; cap.textContent = "▶ Playing “" + pl.title + "” straight from YouTube — Import keeps it in your library."; bar.appendChild(cap);
+    var stop = document.createElement("button"); stop.type = "button"; stop.textContent = "⏹ Stop";
+    stop.addEventListener("click", function(){ sfx("soft"); box.innerHTML = ""; });
+    bar.appendChild(stop); box.appendChild(bar);
+    sfx("pop");
+    box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
   function chRow(pl, isUploads){
     var row = document.createElement("div"); row.className = "srow";
     if(pl.thumb){ var im = document.createElement("img"); im.src = pl.thumb; im.alt = ""; im.style.cssText = "width:64px;height:36px;object-fit:cover;border-radius:6px"; row.appendChild(im); }
@@ -991,6 +1007,9 @@
     var b = document.createElement("div"); b.className = "b";
     var slug = "yt-" + String(pl.id).slice(0, 12).toLowerCase();
     var imported = playlistDirCache.some(function(p){ return p.slug === slug; });
+    var pb = document.createElement("button"); pb.type = "button"; pb.textContent = "▶ Play";
+    pb.addEventListener("click", function(){ chPlay(pl); });
+    b.appendChild(pb);
     var btn = document.createElement("button"); btn.type = "button"; btn.textContent = imported ? "↻ Re-import" : "Import";
     btn.addEventListener("click", function(){ chImport(pl, btn); });
     b.appendChild(btn); row.appendChild(b);
