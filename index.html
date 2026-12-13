@@ -1048,7 +1048,7 @@
     if(pl.thumb){ var im = document.createElement("img"); im.src = pl.thumb; im.alt = ""; im.style.cssText = "width:64px;height:36px;object-fit:cover;border-radius:6px"; row.appendChild(im); }
     var t = document.createElement("div"); t.className = "t"; t.textContent = pl.title + " · " + pl.count + (isUploads ? " videos" : " songs"); row.appendChild(t);
     var b = document.createElement("div"); b.className = "b";
-    var slug = "yt-" + String(pl.id).slice(-12).toLowerCase();
+    var slug = "yt-" + String(pl.id).slice(0, 2).toLowerCase() + "-" + String(pl.id).slice(-10).toLowerCase();
     var imported = playlistDirCache.some(function(p){ return p.slug === slug; });
     var pb = document.createElement("button"); pb.type = "button"; pb.textContent = "▶ Play";
     pb.addEventListener("click", function(){ chPlay(pl); });
