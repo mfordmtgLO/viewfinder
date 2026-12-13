@@ -434,6 +434,14 @@
         if(slug) location.href = "/play.html?playlist=" + encodeURIComponent(slug) + "&at=" + idx + hh;
         else $("pinSay").textContent = "Pin: I couldn't find that song in your library after all.";
       });
+    } else if(a.type === "dealers_choice" && (a.artist || a.q)){
+      fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: a.q || (a.artist + " songs"), kind: "song" }) })
+        .then(function(r){ return r.json(); })
+        .then(function(j){
+          var vids = (j && j.videos) || [];
+          if(vids.length){ play(vids[0]); msg("Dealer's choice: " + vids[0].title); }
+          else $("pinSay").textContent = "Pin: YouTube came back empty on that one — try me again.";
+        }).catch(function(){});
     } else if(a.type === "search" && a.q){
       setKind("song"); $("q").value = a.q; $("searchBtn").click();
     } else if(a.type === "pause"){ pausePlayback(); }
