@@ -108,6 +108,16 @@
     <div class="playerWrap" id="playerWrap"><iframe id="player" title="Viewfinder player" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
     <audio id="audioPlayer" controls></audio>
     <p class="small" id="nowPlaying" style="margin:8px 0 0">Nothing playing yet — search below, or tap Play on any video.</p>
+    <div class="row" style="margin-top:10px">
+      <input id="pasteUrl" type="url" placeholder="Paste a video or song link here — it just plays" aria-label="Paste a link and play it">
+      <button id="pastePlay" class="gold" type="button">▶ Play it</button>
+    </div>
+    <p class="small" id="pasteMsg" style="margin:4px 0 0"></p>
+  </section>
+
+  <section class="card" id="recentCard" style="display:none">
+    <h2>🕘 Recently played</h2>
+    <div class="rail" id="recentRow"></div>
   </section>
 
   <section class="card">
@@ -136,6 +146,16 @@
       <input id="linkUrl" type="url" placeholder="Paste a YouTube, Instagram or web video link" aria-label="Video link">
       <button id="linkAdd" type="button">Add to stable</button>
     </div>
+  </section>
+
+  <section class="card" id="mixCard">
+    <h2>✨ AI Mix</h2>
+    <p class="small" style="margin-top:0">Describe a vibe and Viewfinder builds a whole playlist for you — several searches across YouTube and the Internet Archive, blended into one mix.</p>
+    <div class="row">
+      <input id="mixQ" type="text" placeholder="e.g. rainy sunday jazz, 90s road trip, mellow acoustic covers" aria-label="Describe the mix vibe">
+      <button id="mixBtn" class="gold" type="button">Build my mix</button>
+    </div>
+    <p class="small" id="mixMsg"></p>
   </section>
 
   <section class="card">
@@ -167,12 +187,23 @@
     </div>
     <div id="plList" style="margin-top:10px"></div>
     <div class="row" style="margin-top:8px">
-      <input id="plImportUrl" type="url" placeholder="Paste a YouTube playlist link (…list=…)" aria-label="YouTube playlist link">
+      <input id="plImportUrl" type="url" placeholder="Paste a YouTube playlist link (…list=…) — or several links at once, separated by spaces" aria-label="YouTube playlist link">
       <button id="plImport" class="gold" type="button">Import playlist</button>
     </div>
     <div class="row" style="margin-top:8px">
       <button id="plAppendStable" type="button">Add this stable’s songs to the playlist</button>
       <button id="plOpen" type="button">Open playlist player</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <input id="csvName" type="text" placeholder="Name for an imported list — e.g. My Spotify Favorites" aria-label="Name for the imported playlist" style="flex:2">
+      <label class="small">CSV file <input id="csvFile" type="file" accept=".csv,.txt,text/csv,text/plain" style="flex:none"></label>
+    </div>
+    <div class="row">
+      <textarea id="csvText" rows="3" placeholder="…or paste a playlist here — a Spotify / Exportify CSV, or simple lines like:  Heart - Barracuda" aria-label="Paste a playlist CSV or lines" style="flex:1;width:100%"></textarea>
+    </div>
+    <div class="row">
+      <button id="csvBtn" type="button">Import from CSV / list</button>
+      <span class="small" id="csvMsg"></span>
     </div>
     <p class="small" id="plMsg"></p>
     <p class="small">Playlist feed: <code id="epPlaylist"></code><br>
@@ -209,6 +240,163 @@
   function hq(){ return HH.code ? ("h=" + encodeURIComponent(HH.code)) : ""; }
   function withH(url){ return HH.code ? (url + (url.indexOf("?") >= 0 ? "&" : "?") + hq()) : url; }
   function msg(t){ $("msg").textContent = t || ""; }
+  // ---------- Favorites (a real playlist named ♥ Favorites, slug "favorites") ----------
+  var favs = [];
+  try { favs = JSON.parse(localStorage.getItem("vf-favs") || "[]"); } catch(e){ favs = []; }
+  function favKey(v){ return ((v && v.provider) || "") + ":" + ((v && (v.id || v.url)) || ""); }
+  function isFav(v){ var k = favKey(v); return favs.some(function(f){ return favKey(f) === k; }); }
+  function saveFavsLocal(){ try { localStorage.setItem("vf-favs", JSON.stringify(favs.slice(0, 500))); } catch(e){} }
+  function syncFavs(){
+    saveFavsLocal();
+    if(!HH.code) return;
+    fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ h: HH.code, slug: "favorites", name: "♥ Favorites", songs: favs }) }).catch(function(){});
+  }
+  function toggleFav(v){ if(isFav(v)) favs = favs.filter(function(f){ return favKey(f) !== favKey(v); }); else favs.unshift(v); syncFavs(); }
+  function heartBtn(v){
+    var x = document.createElement("button"); x.type = "button"; x.title = "Favorite"; x.textContent = isFav(v) ? "♥" : "🤍";
+    x.addEventListener("click", function(ev){ ev.stopPropagation(); toggleFav(v); x.textContent = isFav(v) ? "♥" : "🤍"; msg(isFav(v) ? ("Added to ♥ Favorites: " + v.title) : ("Removed from Favorites: " + v.title)); });
+    return x;
+  }
+  function seedFavs(){
+    if(!HH.code) return;
+    fetch(withH("/api/playlist?slug=favorites&full=1")).then(function(r){ return r.json(); }).then(function(j){
+      if(j && Array.isArray(j.songs)){ favs = j.songs; saveFavsLocal(); renderStable(); if(lastResults.length) renderResults(lastResults); }
+    }).catch(function(){});
+  }
+  // ---------- Recently played (this device) ----------
+  function recordRecent(v, ctx){
+    try {
+      var item = { v: { title: v.title, provider: v.provider, id: v.id, url: v.url, embed: v.embed, watch: v.watch, thumb: v.thumb, cover: v.cover, kind: v.kind }, ctx: ctx || { t: "play" }, ts: Date.now() };
+      var arr = JSON.parse(localStorage.getItem("vf-recent") || "[]");
+      var k = favKey(v);
+      arr = arr.filter(function(x){ return favKey(x.v) !== k; });
+      arr.unshift(item);
+      localStorage.setItem("vf-recent", JSON.stringify(arr.slice(0, 20)));
+      renderRecent();
+    } catch(e){}
+  }
+  function renderRecent(){
+    var arr = []; try { arr = JSON.parse(localStorage.getItem("vf-recent") || "[]"); } catch(e){}
+    var card = $("recentCard"), row = $("recentRow"); if(!card) return;
+    if(!arr.length){ card.style.display = "none"; return; }
+    card.style.display = ""; row.innerHTML = "";
+    arr.forEach(function(it){
+      var c = document.createElement("div"); c.className = "vcard";
+      if(it.v.cover || it.v.thumb){ var im = document.createElement("img"); im.src = it.v.cover || it.v.thumb; im.alt = ""; if(it.v.kind === "song") im.style.height = "120px"; c.appendChild(im); }
+      var t = document.createElement("div"); t.className = "t"; t.textContent = it.v.title; c.appendChild(t);
+      var b = document.createElement("div"); b.className = "b";
+      var p = document.createElement("button"); p.type = "button"; p.textContent = "▶ Play";
+      p.addEventListener("click", function(){
+        if(it.ctx && it.ctx.t === "playlist") location.href = "/play.html?playlist=" + encodeURIComponent(it.ctx.slug) + "&at=" + (it.ctx.idx || 0) + (HH.code ? "&h=" + encodeURIComponent(HH.code) : "");
+        else if(it.ctx && it.ctx.t === "stable") location.href = "/play.html?slug=" + encodeURIComponent(it.ctx.slug) + "&at=" + (it.ctx.idx || 0) + (HH.code ? "&h=" + encodeURIComponent(HH.code) : "");
+        else play(it.v);
+      });
+      b.appendChild(p); c.appendChild(b); row.appendChild(c);
+    });
+  }
+  // ---------- Paste a link, it just plays ----------
+  function pasteAndPlay(){
+    var url = $("pasteUrl").value.trim(); if(!url){ $("pasteMsg").textContent = "Paste a link first."; return; }
+    $("pasteMsg").textContent = "Loading your link…";
+    fetch("/api/parse", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: url, title: "" }) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if(j && j.video){ play(j.video); $("pasteMsg").textContent = ""; $("pasteUrl").value = ""; }
+        else $("pasteMsg").textContent = "That link could not be played — some sources refuse to embed. Try its YouTube version.";
+      })
+      .catch(function(){ $("pasteMsg").textContent = "That did not load — check the link and your connection."; });
+  }
+  $("pastePlay").addEventListener("click", pasteAndPlay);
+  $("pasteUrl").addEventListener("paste", function(){ setTimeout(pasteAndPlay, 60); });
+  $("pasteUrl").addEventListener("keydown", function(e){ if(e.key === "Enter") pasteAndPlay(); });
+  // ---------- AI Mix ----------
+  $("mixBtn").addEventListener("click", function(){
+    var vibe = $("mixQ").value.trim(); if(!vibe){ $("mixMsg").textContent = "Describe the vibe first."; return; }
+    var btn = $("mixBtn"); btn.disabled = true; $("mixMsg").textContent = "Building your mix — searching several angles (this can take ~20 seconds)…";
+    fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "mix", q: vibe, kind: "song" }) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        var songs = (j && j.songs) || [];
+        if(!songs.length){ $("mixMsg").textContent = "That vibe came back empty — try different words."; btn.disabled = false; return; }
+        var name = "Mix: " + vibe.slice(0, 44);
+        var base = slugifyLocal(name); var newSlug = base; var n = 2;
+        fetch(withH("/api/playlist")).then(function(r){ return r.json(); }).then(function(dir){
+          var have = {}; ((dir && dir.playlists) || []).forEach(function(p){ have[p.slug] = 1; });
+          while(have[newSlug]){ newSlug = base + "-" + n; n++; }
+          fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ h: HH.code || undefined, slug: newSlug, name: name, songs: songs }) })
+            .then(function(r){ return r.json(); })
+            .then(function(res){
+              btn.disabled = false;
+              if(res && !res.error){
+                $("mixMsg").textContent = "Built “" + name + "” — " + songs.length + " songs. ";
+                var a = document.createElement("a"); a.href = "/play.html?playlist=" + encodeURIComponent(newSlug) + (HH.code ? "&h=" + encodeURIComponent(HH.code) : ""); a.textContent = "▶ Play it"; a.style.color = "#c9a227";
+                $("mixMsg").appendChild(a); refreshPlaylists();
+              } else $("mixMsg").textContent = "The mix search worked but saving the playlist failed.";
+            }).catch(function(){ $("mixMsg").textContent = "Saving the mix failed — try again."; btn.disabled = false; });
+        }).catch(function(){ $("mixMsg").textContent = "Mix failed — try again."; btn.disabled = false; });
+      })
+      .catch(function(){ $("mixMsg").textContent = "Mix failed — check your connection and try again."; btn.disabled = false; });
+  });
+  // ---------- CSV / list import ----------
+  function parseCsvRows(text){
+    var lines = String(text || "").split(/\r?\n/).filter(function(l){ return l.trim(); });
+    if(!lines.length) return [];
+    function splitLine(l){ var out = [], cur = "", q = false; for(var i = 0; i < l.length; i++){ var ch = l[i]; if(q){ if(ch === "\""){ if(l[i + 1] === "\""){ cur += "\""; i++; } else q = false; } else cur += ch; } else if(ch === "\"") q = true; else if(ch === ","){ out.push(cur); cur = ""; } else cur += ch; } out.push(cur); return out.map(function(s){ return s.trim(); }); }
+    var rows = [];
+    var header = splitLine(lines[0]).map(function(s){ return s.toLowerCase(); });
+    var ti = -1, ai = -1;
+    header.forEach(function(h, i){ if(ti < 0 && /track|title|song/.test(h)) ti = i; if(ai < 0 && /artist/.test(h)) ai = i; });
+    if(ti < 0) header.forEach(function(h, i){ if(ti < 0 && /name/.test(h)) ti = i; });
+    var start = (ti >= 0 || ai >= 0) ? 1 : 0;
+    if(ti < 0) ti = 0; if(ai < 0) ai = 1;
+    for(var i = start; i < lines.length; i++){
+      var l = lines[i];
+      if(l.indexOf(",") < 0 && l.indexOf(" - ") > 0){ var p = l.split(" - "); rows.push({ artist: p[0].trim(), title: p.slice(1).join(" - ").trim() }); continue; }
+      var c = splitLine(l);
+      if(c[ti]) rows.push({ artist: c[ai] || "", title: c[ti] });
+    }
+    return rows.slice(0, 1000);
+  }
+  $("csvFile").addEventListener("change", function(){
+    var f = $("csvFile").files[0]; if(!f) return;
+    var rd = new FileReader();
+    rd.onload = function(){ $("csvText").value = String(rd.result || ""); if(!$("csvName").value) $("csvName").value = f.name.replace(/\.(csv|txt)$/i, ""); };
+    rd.readAsText(f);
+  });
+  $("csvBtn").addEventListener("click", function(){
+    var rows = parseCsvRows($("csvText").value);
+    if(!rows.length){ $("csvMsg").textContent = "Nothing to import — paste a CSV or simple Artist - Title lines first."; return; }
+    var name = $("csvName").value.trim() || "Imported playlist";
+    var btn = $("csvBtn"); btn.disabled = true;
+    var matched = [], unmatched = [];
+    var batches = []; for(var i = 0; i < rows.length; i += 25) batches.push(rows.slice(i, i + 25));
+    var bi = 0;
+    function finish(){
+      if(!matched.length){ $("csvMsg").textContent = "No matches found for those " + rows.length + " rows — nothing was saved."; btn.disabled = false; return; }
+      var base = slugifyLocal(name); var newSlug = base; var n = 2;
+      fetch(withH("/api/playlist")).then(function(r){ return r.json(); }).then(function(dir){
+        var have = {}; ((dir && dir.playlists) || []).forEach(function(p){ have[p.slug] = 1; });
+        while(have[newSlug]){ newSlug = base + "-" + n; n++; }
+        fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ h: HH.code || undefined, slug: newSlug, name: name, songs: matched }) })
+          .then(function(r){ return r.json(); })
+          .then(function(){
+            btn.disabled = false;
+            var txt = "Imported " + matched.length + " of " + rows.length + " tracks into “" + name + "”.";
+            if(unmatched.length) txt += " Couldn't match " + unmatched.length + ": " + unmatched.slice(0, 12).join("; ") + (unmatched.length > 12 ? "…" : "");
+            $("csvMsg").textContent = txt; refreshPlaylists();
+          }).catch(function(){ $("csvMsg").textContent = "Matched " + matched.length + " songs but saving failed."; btn.disabled = false; });
+      }).catch(function(){ $("csvMsg").textContent = "Saving failed — try again."; btn.disabled = false; });
+    }
+    function next(){
+      if(bi >= batches.length){ finish(); return; }
+      $("csvMsg").textContent = "Matching songs… batch " + (bi + 1) + " of " + batches.length + " (" + matched.length + " matched so far)";
+      fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "csv", rows: batches[bi] }) })
+        .then(function(r){ return r.json(); })
+        .then(function(j){ ((j && j.results) || []).forEach(function(res){ if(res.song) matched.push(res.song); else unmatched.push((res.artist ? res.artist + " - " : "") + res.title); }); bi++; next(); })
+        .catch(function(){ batches[bi].forEach(function(r2){ unmatched.push((r2.artist ? r2.artist + " - " : "") + r2.title); }); bi++; next(); });
+    }
+    next();
+  });
   var searchKind = "video";
   function setKind(k){
     searchKind = k;
@@ -236,6 +424,7 @@
   $("resTableBtn").addEventListener("click", function(){ setResView("table"); });
   function play(v){
     if(!v) return;
+    recordRecent(v, { t: "play" });
     var isSong = v.kind === "song";
     $("coverBox").className = "coverBox" + (isSong && (v.cover || v.thumb) ? " on" : "");
     if(isSong && (v.cover || v.thumb)) $("coverImg").src = v.cover || v.thumb;
@@ -312,6 +501,7 @@
       var b = document.createElement("div"); b.className = "b";
       function btn(label, fn){ var x = document.createElement("button"); x.type = "button"; x.textContent = label; x.addEventListener("click", function(){ fn(x); }); b.appendChild(x); return x; }
       btn("▶ Play", function(){ play(v); });
+      b.appendChild(heartBtn(v));
       btn("Send →", function(){ sendTo(v); });
       btn("Share", function(){ openShare([v], []); });
       btn("Add to playlist", function(){ openPlSheet(v); });
@@ -334,6 +524,7 @@
         var b = document.createElement("div"); b.className = "b";
         var p = document.createElement("button"); p.type = "button"; p.textContent = "▶ Play"; p.addEventListener("click", function(){ play(v); }); b.appendChild(p);
         var a = document.createElement("button"); a.type = "button"; a.textContent = "+ Stable"; a.addEventListener("click", function(){ addToStable(v); }); b.appendChild(a);
+        b.appendChild(heartBtn(v));
         row.appendChild(b); rail.appendChild(row);
       });
       return;
@@ -346,6 +537,7 @@
       var b = document.createElement("div"); b.className = "b";
       var p = document.createElement("button"); p.type = "button"; p.textContent = "▶ Play"; p.addEventListener("click", function(){ play(v); }); b.appendChild(p);
       var a = document.createElement("button"); a.type = "button"; a.textContent = "+ Stable"; a.addEventListener("click", function(){ addToStable(v); }); b.appendChild(a);
+      if(searchKind === "song") b.appendChild(heartBtn(v));
       c.appendChild(b); rail.appendChild(c);
     });
   }
@@ -444,9 +636,29 @@
   }
   $("plSlug").addEventListener("change", plEndpoints);
   $("plImport").addEventListener("click", function(){
-    var url = $("plImportUrl").value.trim(); if(!url){ $("plMsg").textContent = "Paste a YouTube playlist link first."; return; }
+    var raw = $("plImportUrl").value.trim(); if(!raw){ $("plMsg").textContent = "Paste a YouTube playlist link first."; return; }
+    var urls = raw.split(/\s+/).filter(function(t){ return t.indexOf("list=") >= 0; });
+    if(!urls.length){ $("plMsg").textContent = "None of those look like YouTube playlist links (they need a list=… part)."; return; }
+    if(urls.length > 1){
+      // Multi-import: each playlist keeps its own YouTube title and lands
+      // under its own link word, so a whole library can be pasted at once.
+      var btn = $("plImport"); btn.disabled = true;
+      var doneCount = 0, totalSongs = 0, failed = 0;
+      function step(){
+        if(doneCount >= urls.length){
+          $("plMsg").textContent = "Imported " + (urls.length - failed) + " playlists, " + totalSongs + " songs total." + (failed ? " " + failed + " link(s) failed — they may be private." : "");
+          $("plImportUrl").value = ""; btn.disabled = false; refreshPlaylists(); return;
+        }
+        $("plMsg").textContent = "Importing playlist " + (doneCount + 1) + " of " + urls.length + "…";
+        fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "import", url: urls[doneCount], h: HH.code || undefined }) })
+          .then(function(r){ return r.json(); })
+          .then(function(j){ if(j && !j.error) totalSongs += (j.total || 0); else failed++; doneCount++; step(); })
+          .catch(function(){ failed++; doneCount++; step(); });
+      }
+      step(); return;
+    }
     $("plMsg").textContent = "Importing… big playlists can take a few seconds.";
-    fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: plSlug(), name: $("plName").value.trim(), action: "import", url: url, h: HH.code || undefined }) })
+    fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: plSlug(), name: $("plName").value.trim(), action: "import", url: urls[0], h: HH.code || undefined }) })
       .then(function(r){ return r.json(); })
       .then(function(j){
         if(j.error){ $("plMsg").textContent = j.diag || j.error; return; }
@@ -706,7 +918,7 @@
     $("hhBar").style.display = "block";
     $("setupCard").style.display = "none";
     try { history.replaceState(null, "", "/?h=" + encodeURIComponent(code)); } catch(e){}
-    endpoints(); plEndpoints(); loadStable(); refreshPlaylists(); loadInbox();
+    endpoints(); plEndpoints(); loadStable(); refreshPlaylists(); loadInbox(); seedFavs();
   }
   function initHousehold(){
     var params = new URLSearchParams(location.search);
@@ -720,7 +932,7 @@
     }
     try {
       var saved = JSON.parse(localStorage.getItem("vf-household") || "null");
-      if(saved && saved.code){ HH.code = saved.code; HH.people = saved.people || []; $("hdrWelcome").textContent = HH.people.length ? ("Welcome, " + HH.people.join(" & ")) : ""; $("hhCode").textContent = saved.code; $("hhBar").style.display = "block"; return; }
+      if(saved && saved.code){ HH.code = saved.code; HH.people = saved.people || []; $("hdrWelcome").textContent = HH.people.length ? ("Welcome, " + HH.people.join(" & ")) : ""; $("hhCode").textContent = saved.code; $("hhBar").style.display = "block"; seedFavs(); return; }
     } catch(e){}
     $("setupCard").style.display = "block";
   }
@@ -758,6 +970,7 @@
     try { localStorage.removeItem("vf-household"); } catch(e){}
     location.href = location.pathname;
   });
+  renderRecent();
   initHousehold();
   initShare();
   endpoints(); loadStable();
