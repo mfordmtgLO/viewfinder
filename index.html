@@ -9,6 +9,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Viewfinder">
 <meta name="theme-color" content="#14161c">
+<script>try{ if(localStorage.getItem("vf-theme") === "light") document.documentElement.classList.add("light"); }catch(e){}</script>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
@@ -55,6 +56,22 @@
   .inboxItem .t{font-size:14px;line-height:1.35}
   .plChk{width:22px;height:22px;accent-color:#c9a227;flex:none}
   #msg{min-height:20px}
+  /* Light mode — MyMealPlanner's exact schema: cream page, white cards, warm-paper rows, navy ink, planner gold */
+  html.light body{background:#F7F1DE;color:#1C2733}
+  html.light .sub,html.light .small{color:#5B6B7C}
+  html.light #hdrWelcome{color:#0B2240}
+  html.light .card{background:#FFFFFF;border-color:#E4DCC6}
+  html.light input[type=text],html.light input[type=url],html.light input[type=search]{background:#FFFFFF;color:#1C2733;border-color:#E4DCC6}
+  html.light button{background:#FFFFFF;color:#0B2240;border-color:#E4DCC6}
+  html.light button.gold{background:#E8B33C;border-color:#E8B33C;color:#0B2240}
+  html.light .modeBtn.on{background:#E8B33C;border-color:#E8B33C;color:#0B2240}
+  html.light .vcard{background:#FFFDF6;border-color:#E4DCC6}
+  html.light .srow{background:#FFFDF6;border-color:#E4DCC6}
+  html.light code{background:#FBF6E9;border-color:#E4DCC6;color:#1C2733}
+  html.light #shareSheet .ssCard,html.light #plSheet .ssCard{background:#FFFFFF;border-color:#E4DCC6}
+  html.light .chip{background:#FFFDF6;border-color:#E4DCC6;color:#1C2733}
+  html.light .inboxItem{background:#FFFDF6;border-color:#E4DCC6}
+  html.light .plChk{accent-color:#E8B33C}
 </style>
 </head>
 <body>
@@ -69,6 +86,7 @@
     <button id="shareHhBtn" type="button" style="padding:4px 10px;font-size:12.5px">↗ Share my household</button>
     <button id="switchBtn" type="button" style="padding:4px 10px;font-size:12.5px">Switch household</button>
   </p>
+  <p style="margin:8px 0 0"><button id="themeBtn" type="button" style="padding:6px 12px;font-size:13px">☀️ Light mode</button></p>
 </header>
 <main>
   <section class="card" id="setupCard" style="display:none">
@@ -231,6 +249,13 @@
     if(v.embed){ $("player").src = v.embed + (v.provider === "youtube" ? "?rel=0&autoplay=1" : ""); $("nowPlaying").textContent = "Now playing: " + v.title; }
     else { window.open(v.watch || v.url, "_blank", "noopener"); }
   }
+  function paintThemeBtn(){ var b = $("themeBtn"); if(b) b.textContent = document.documentElement.classList.contains("light") ? "🌙 Dark mode" : "☀️ Light mode"; }
+  $("themeBtn").addEventListener("click", function(){
+    var on = document.documentElement.classList.toggle("light");
+    try { localStorage.setItem("vf-theme", on ? "light" : "dark"); } catch(e){}
+    paintThemeBtn();
+  });
+  paintThemeBtn();
   function copyText(t, btn){
     function done(){ if(btn){ var o = btn.textContent; btn.textContent = "Copied ✓"; setTimeout(function(){ btn.textContent = o; }, 1200); } }
     if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(t).then(done, done); } else { done(); }
