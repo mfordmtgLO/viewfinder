@@ -1206,6 +1206,11 @@
   }
   function refreshPlaylists(){
     fetch(withH("/api/playlist")).then(function(r){ return r.json(); }).then(function(j){
+      if(j && j.storageOk === false){
+        var note = "<p class=\"small\">⚠️ Storage is unavailable right now, so your saved library can't be shown. Nothing is lost — your playlists are safe and will reappear when storage access returns. Search and playback still work.</p>";
+        $("plListYt").innerHTML = note; $("plList").innerHTML = "";
+        return;
+      }
       var list = (j && j.playlists) || [];
       var have = {}; list.forEach(function(p){ have[p.slug] = 1; });
       Object.keys(freshPl).forEach(function(sg){
