@@ -49,6 +49,11 @@
   .vrow .grip{flex:none;font-size:20px;line-height:1;color:#a7a294;padding:10px 4px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
   .vrow input[type=checkbox]{flex:none;width:22px;height:22px;accent-color:#c9a227}
   .vrow.dragging{opacity:.9;box-shadow:0 10px 28px rgba(0,0,0,.65);position:relative;z-index:5;background:#222635}
+  #navBar{display:none;gap:8px;flex-wrap:wrap;align-items:center;padding:8px 12px 0}
+  #navBar button{background:#2a2e3c;color:#f2f0e9;border:1px solid #454b5e;border-radius:9px;padding:9px 13px;font-size:14px;cursor:pointer}
+  #navBar button.on{background:#c9a227;border-color:#c9a227;color:#17181d;font-weight:600}
+  .vcard.now{border-color:#c9a227;box-shadow:0 0 0 1px #c9a227}
+  .vrow.now{border-color:#c9a227;box-shadow:0 0 0 1px #c9a227}
   /* Light mode — MyMealPlanner's exact schema (the video frame itself stays black) */
   html.light body{background:#F7F1DE;color:#1C2733}
   html.light #themeBtn{background:#FFFFFF !important;color:#0B2240 !important;border-color:#E4DCC6 !important}
@@ -60,6 +65,12 @@
   html.light .vrow{background:#FFFDF6;border-color:#E4DCC6}
   html.light .vrow .grip{color:#5B6B7C}
   html.light input[type=checkbox]{accent-color:#E8B33C}
+  html.light #navBar button{background:#FFFFFF;color:#0B2240;border-color:#E4DCC6}
+  html.light #navBar button.on{background:#E8B33C;border-color:#E8B33C;color:#0B2240}
+  html.light #plName{color:#0B2240}
+  html.light #navPos{color:#5B6B7C !important}
+  html.light .vcard.now{border-color:#E8B33C;box-shadow:0 0 0 1px #E8B33C}
+  html.light .vrow.now{border-color:#E8B33C;box-shadow:0 0 0 1px #E8B33C}
 </style>
 </head>
 <body>
@@ -67,7 +78,14 @@
 <div class="coverBox" id="coverBox"><img id="coverImg" alt="Album cover"></div>
 <div class="playerWrap" id="playerWrap"><iframe id="player" title="Viewfinder player" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
 <audio id="audioPlayer" controls></audio>
+<div id="plName" style="display:none;padding:8px 14px 0;font-size:15px;font-weight:700;color:#c9a227"></div>
 <div id="title">Loading…</div>
+<div id="navBar">
+  <button id="btnPrev" type="button">⏮ Prev</button>
+  <button id="btnNext" type="button">⏭ Next</button>
+  <button id="btnLoop" type="button">🔁 Loop: Off</button>
+  <span id="navPos" style="color:#a7a294;font-size:13px"></span>
+</div>
 <div id="plControls">
   <input id="plFilter" type="search" placeholder="Filter this playlist — artist, song…" aria-label="Filter playlist">
   <select id="plSort" aria-label="Sort playlist">
@@ -103,9 +121,22 @@
   function withH(url){ return hh ? (url + (url.indexOf("?") >= 0 ? "&" : "?") + "h=" + encodeURIComponent(hh)) : url; }
   var currentEmbed = "";
   var queue = [], queueIdx = -1;
+  var loopOn = false;
+  var onSongChange = null;
+  function paintNav(){
+    var nb = document.getElementById("navBar");
+    var show = queue.length > 1 && queueIdx >= 0;
+    nb.style.display = show ? "flex" : "none";
+    if(show) document.getElementById("navPos").textContent = (queueIdx + 1) + " of " + queue.length;
+    var lb = document.getElementById("btnLoop");
+    lb.textContent = loopOn ? "🔁 Loop: On" : "🔁 Loop: Off";
+    lb.className = loopOn ? "on" : "";
+  }
   function setVideo(v){
     if(!v){ document.getElementById("title").textContent = "Nothing is being served here yet."; return; }
     document.getElementById("title").textContent = v.title || "";
+    paintNav();
+    if(onSongChange) onSongChange();
     var isSong = v.kind === "song";
     var cb = document.getElementById("coverBox");
     cb.className = "coverBox" + (isSong && (v.cover || v.thumb) ? " on" : "");
@@ -122,15 +153,36 @@
       var src = v.embed;
       if(v.provider === "youtube"){
         var rest = [];
-        if(queue.length && queueIdx >= 0){ for(var i = queueIdx + 1; i < queue.length && rest.length < 100; i++){ if(queue[i].provider === "youtube" && queue[i].id) rest.push(queue[i].id); } }
-        src = v.embed + "?rel=0&autoplay=1" + (rest.length ? "&playlist=" + rest.join(",") : "");
+        if(queue.length && queueIdx >= 0){
+          for(var i = queueIdx + 1; i < queue.length && rest.length < 100; i++){ if(queue[i].provider === "youtube" && queue[i].id) rest.push(queue[i].id); }
+          if(loopOn){ for(var k = 0; k <= queueIdx && rest.length < 100; k++){ if(queue[k].provider === "youtube" && queue[k].id) rest.push(queue[k].id); } }
+          if(loopOn && !rest.length && v.id) rest.push(v.id);
+        }
+        src = v.embed + "?rel=0&autoplay=1" + (rest.length ? "&playlist=" + rest.join(",") : "") + (loopOn && queue.length ? "&loop=1" : "");
       }
       if(src !== currentEmbed){ currentEmbed = src; document.getElementById("player").src = src; }
     }
     else if(v.watch){ document.getElementById("title").innerHTML = ""; var a = document.createElement("a"); a.href = v.watch; a.textContent = "Open this video ↗"; a.style.color = "#c9a227"; document.getElementById("title").appendChild(a); }
   }
   document.getElementById("audioPlayer").addEventListener("ended", function(){
-    if(queue.length && queueIdx >= 0 && queueIdx < queue.length - 1){ queueIdx++; setVideo(queue[queueIdx]); }
+    if(!queue.length || queueIdx < 0) return;
+    if(queueIdx < queue.length - 1){ queueIdx++; setVideo(queue[queueIdx]); }
+    else if(loopOn){ queueIdx = 0; setVideo(queue[0]); }
+  });
+  function stepQueue(d){
+    if(!queue.length || queueIdx < 0) return;
+    var n = queueIdx + d;
+    if(n >= queue.length){ if(!loopOn) return; n = 0; }
+    if(n < 0){ if(!loopOn) return; n = queue.length - 1; }
+    queueIdx = n; setVideo(queue[queueIdx]); scrollToViewer();
+  }
+  document.getElementById("btnNext").addEventListener("click", function(){ stepQueue(1); });
+  document.getElementById("btnPrev").addEventListener("click", function(){ stepQueue(-1); });
+  document.getElementById("btnLoop").addEventListener("click", function(){
+    loopOn = !loopOn;
+    try { var p = JSON.parse(localStorage.getItem("vf-play-prefs") || "{}"); p.loop = loopOn; localStorage.setItem("vf-play-prefs", JSON.stringify(p)); } catch(e){}
+    paintNav();
+    if(queue.length && queueIdx >= 0){ currentEmbed = ""; setVideo(queue[queueIdx]); }
   });
   function scrollToViewer(){
     var cb = document.getElementById("coverBox");
@@ -143,7 +195,9 @@
     var allSongs = [], viewSongs = [];
     var prefs = {}; try { prefs = JSON.parse(localStorage.getItem("vf-play-prefs") || "{}"); } catch(e){}
     var sortMode = prefs.sort || "order", viewMode = prefs.view || "grid";
-    function savePrefs(){ try { localStorage.setItem("vf-play-prefs", JSON.stringify({ sort: sortMode, view: viewMode })); } catch(e){} }
+    loopOn = !!prefs.loop;
+    function savePrefs(){ try { localStorage.setItem("vf-play-prefs", JSON.stringify({ sort: sortMode, view: viewMode, loop: loopOn })); } catch(e){} }
+    onSongChange = function(){ applyView(); };
     function artistOf(t){ var p = String(t || "").split(" - "); return p.length > 1 ? p[0] : (p[0] || ""); }
     function applyView(){
       var f = document.getElementById("plFilter").value.trim().toLowerCase();
@@ -220,7 +274,7 @@
       document.getElementById("plCount").textContent = viewSongs.length + " of " + allSongs.length + " songs";
       if(viewMode === "list"){
         viewSongs.forEach(function(v, i){
-          var row = document.createElement("div"); row.className = "vrow";
+          var row = document.createElement("div"); row.className = "vrow" + (queue[queueIdx] === v ? " now" : "");
           var grip = document.createElement("span"); grip.className = "grip"; grip.textContent = "≡"; grip.setAttribute("aria-label", "Drag to rearrange"); row.appendChild(grip);
           var cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = checked.has(v); cb.setAttribute("aria-label", "Select song to delete");
           cb.addEventListener("change", function(){ if(cb.checked) checked.add(v); else checked.delete(v); paintSel(); });
@@ -236,7 +290,7 @@
         return;
       }
       viewSongs.forEach(function(v, i){
-        var b = document.createElement("button"); b.type = "button"; b.className = "vcard";
+        var b = document.createElement("button"); b.type = "button"; b.className = "vcard" + (queue[queueIdx] === v ? " now" : "");
         if(v.cover || v.thumb){ var im = document.createElement("img"); im.src = v.cover || v.thumb; im.alt = ""; b.appendChild(im); }
         var sp = document.createElement("span"); sp.textContent = v.title; b.appendChild(sp);
         b.addEventListener("click", function(){ queue = viewSongs.slice(); queueIdx = i; setVideo(v); scrollToViewer(); });
@@ -246,6 +300,9 @@
     fetch(withH("/api/playlist/" + encodeURIComponent(playlist) + "?full=1")).then(function(r){ return r.json(); }).then(function(j){
       allSongs = j.songs || [];
       plDisplayName = j.name || playlist;
+      var pn = document.getElementById("plName");
+      pn.textContent = "💿 " + (j.name || playlist);
+      pn.style.display = "block";
       document.getElementById("title").textContent = allSongs.length ? ("Playlist: " + (j.name || playlist)) : "This playlist is empty.";
       var sel = document.getElementById("plSort"); sel.value = sortMode; if(sel.value !== sortMode) sel.value = "order";
       applyView();
@@ -302,6 +359,9 @@
     fetch(withH("/api/stable/" + encodeURIComponent(s))).then(function(r){ return r.json(); }).then(function(j){
       var videos = j.videos || [];
       queue = videos;
+      var pn2 = document.getElementById("plName");
+      pn2.textContent = "📀 Stable: " + s;
+      pn2.style.display = "block";
       if(videos.length){ queueIdx = 0; setVideo(videos[0]); }
       else document.getElementById("title").textContent = "This stable is empty.";
       var rail = document.getElementById("rail");
