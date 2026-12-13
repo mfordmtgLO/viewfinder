@@ -2,13 +2,36 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Viewfinder">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>Viewfinder Player</title>
 <style>
   *{box-sizing:border-box}
   body{margin:0;background:#000;color:#f2f0e9;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
   .playerWrap{position:relative;padding-top:56.25%;background:#000}
   .playerWrap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+  .playerWrap.compact{padding-top:90px}
+  .coverBox{display:none;text-align:center;padding:18px 0 4px}
+  .coverBox img{width:240px;height:240px;object-fit:cover;border-radius:12px}
+  .coverBox.on{display:block}
+  #audioPlayer{width:100%;display:none}
+  #plControls{display:none;padding:10px 12px 0;gap:8px;flex-wrap:wrap;align-items:center}
+  #plControls input{flex:1;min-width:140px;background:#17181d;color:#f2f0e9;border:1px solid #333;border-radius:9px;padding:9px;font-size:14px}
+  #plControls button{background:#2a2e3c;color:#f2f0e9;border:1px solid #454b5e;border-radius:9px;padding:9px 13px;font-size:14px;cursor:pointer}
+  .wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px;padding:10px 12px}
+  .wall .vcard{flex:none;width:auto}
+  .wall .vcard img{height:118px}
+  .wall.list{grid-template-columns:1fr}
+  .wall.list .vcard{display:flex;align-items:center;text-align:left}
+  .wall.list .vcard img{width:54px;height:54px;flex:none}
+  #plControls select{background:#17181d;color:#f2f0e9;border:1px solid #333;border-radius:9px;padding:9px;font-size:14px}
+  body{padding-bottom:env(safe-area-inset-bottom)}
   #title{padding:10px 14px;font-size:15px}
   .rail{display:flex;gap:10px;overflow-x:auto;padding:8px 12px;-webkit-overflow-scrolling:touch}
   .vcard{flex:0 0 150px;background:#17181d;border:1px solid #333;border-radius:10px;overflow:hidden;cursor:pointer;text-align:left;color:#f2f0e9;padding:0}
@@ -17,41 +40,128 @@
 </style>
 </head>
 <body>
-<div class="playerWrap"><iframe id="player" title="Viewfinder player" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+<div class="coverBox" id="coverBox"><img id="coverImg" alt="Album cover"></div>
+<div class="playerWrap" id="playerWrap"><iframe id="player" title="Viewfinder player" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+<audio id="audioPlayer" controls></audio>
 <div id="title">Loading…</div>
+<div id="plControls">
+  <input id="plFilter" type="search" placeholder="Filter this playlist — artist, song…" aria-label="Filter playlist">
+  <select id="plSort" aria-label="Sort playlist">
+    <option value="order">Sort: playlist order</option>
+    <option value="title">Sort: title A–Z</option>
+    <option value="artist">Sort: artist A–Z</option>
+    <option value="newest">Sort: newest first</option>
+  </select>
+  <button id="plView" type="button">☰ List view</button>
+  <button id="plShuffle" type="button">🔀 Shuffle play</button>
+  <span id="plCount" style="color:#a7a294;font-size:13px"></span>
+</div>
+<div class="wall" id="wall"></div>
 <div class="rail" id="rail"></div>
 <script>
   var params = new URLSearchParams(location.search);
   var slug = params.get("slug");
   var channel = params.get("channel");
+  var hh = params.get("h") || "";
+  function withH(url){ return hh ? (url + (url.indexOf("?") >= 0 ? "&" : "?") + "h=" + encodeURIComponent(hh)) : url; }
   var currentEmbed = "";
+  var queue = [], queueIdx = -1;
   function setVideo(v){
     if(!v){ document.getElementById("title").textContent = "Nothing is being served here yet."; return; }
     document.getElementById("title").textContent = v.title || "";
-    if(v.embed && v.embed !== currentEmbed){ currentEmbed = v.embed; document.getElementById("player").src = v.embed + (v.provider === "youtube" ? "?rel=0" : ""); }
-    else if(!v.embed && v.watch){ document.getElementById("title").innerHTML = ""; var a = document.createElement("a"); a.href = v.watch; a.textContent = "Open this video ↗"; a.style.color = "#c9a227"; document.getElementById("title").appendChild(a); }
+    var isSong = v.kind === "song";
+    var cb = document.getElementById("coverBox");
+    cb.className = "coverBox" + (isSong && (v.cover || v.thumb) ? " on" : "");
+    if(isSong && (v.cover || v.thumb)) document.getElementById("coverImg").src = v.cover || v.thumb;
+    document.getElementById("playerWrap").className = "playerWrap" + (isSong ? " compact" : "");
+    var ap = document.getElementById("audioPlayer");
+    if(v.provider === "audio"){
+      document.getElementById("player").src = ""; currentEmbed = "";
+      ap.src = v.url; ap.style.display = "block"; ap.play().catch(function(){});
+      return;
+    }
+    ap.pause(); ap.removeAttribute("src"); ap.style.display = "none";
+    if(v.embed){
+      var src = v.embed;
+      if(v.provider === "youtube"){
+        var rest = [];
+        if(queue.length && queueIdx >= 0){ for(var i = queueIdx + 1; i < queue.length && rest.length < 100; i++){ if(queue[i].provider === "youtube" && queue[i].id) rest.push(queue[i].id); } }
+        src = v.embed + "?rel=0&autoplay=1" + (rest.length ? "&playlist=" + rest.join(",") : "");
+      }
+      if(src !== currentEmbed){ currentEmbed = src; document.getElementById("player").src = src; }
+    }
+    else if(v.watch){ document.getElementById("title").innerHTML = ""; var a = document.createElement("a"); a.href = v.watch; a.textContent = "Open this video ↗"; a.style.color = "#c9a227"; document.getElementById("title").appendChild(a); }
   }
-  if(channel){
+  document.getElementById("audioPlayer").addEventListener("ended", function(){
+    if(queue.length && queueIdx >= 0 && queueIdx < queue.length - 1){ queueIdx++; setVideo(queue[queueIdx]); }
+  });
+  var playlist = params.get("playlist");
+  if(playlist){
+    document.getElementById("plControls").style.display = "flex";
+    var allSongs = [], viewSongs = [];
+    var prefs = {}; try { prefs = JSON.parse(localStorage.getItem("vf-play-prefs") || "{}"); } catch(e){}
+    var sortMode = prefs.sort || "order", viewMode = prefs.view || "grid";
+    function savePrefs(){ try { localStorage.setItem("vf-play-prefs", JSON.stringify({ sort: sortMode, view: viewMode })); } catch(e){} }
+    function artistOf(t){ var p = String(t || "").split(" - "); return p.length > 1 ? p[0] : (p[0] || ""); }
+    function applyView(){
+      var f = document.getElementById("plFilter").value.trim().toLowerCase();
+      viewSongs = f ? allSongs.filter(function(v){ return (v.title || "").toLowerCase().indexOf(f) >= 0; }) : allSongs.slice();
+      if(sortMode === "title") viewSongs.sort(function(a, b){ return String(a.title).localeCompare(String(b.title)); });
+      else if(sortMode === "artist") viewSongs.sort(function(a, b){ return artistOf(a.title).localeCompare(artistOf(b.title)) || String(a.title).localeCompare(String(b.title)); });
+      else if(sortMode === "newest") viewSongs.reverse();
+      document.getElementById("wall").className = "wall" + (viewMode === "list" ? " list" : "");
+      document.getElementById("plView").textContent = viewMode === "list" ? "▦ Grid view" : "☰ List view";
+      renderWall();
+    }
+    function renderWall(){
+      var wall = document.getElementById("wall"); wall.innerHTML = "";
+      document.getElementById("plCount").textContent = viewSongs.length + " of " + allSongs.length + " songs";
+      viewSongs.forEach(function(v, i){
+        var b = document.createElement("button"); b.type = "button"; b.className = "vcard";
+        if(v.cover || v.thumb){ var im = document.createElement("img"); im.src = v.cover || v.thumb; im.alt = ""; b.appendChild(im); }
+        var sp = document.createElement("span"); sp.textContent = v.title; b.appendChild(sp);
+        b.addEventListener("click", function(){ queue = viewSongs.slice(); queueIdx = i; setVideo(v); });
+        wall.appendChild(b);
+      });
+    }
+    fetch(withH("/api/playlist/" + encodeURIComponent(playlist) + "?full=1")).then(function(r){ return r.json(); }).then(function(j){
+      allSongs = j.songs || [];
+      document.getElementById("title").textContent = allSongs.length ? ("Playlist: " + (j.name || playlist)) : "This playlist is empty.";
+      var sel = document.getElementById("plSort"); sel.value = sortMode; if(sel.value !== sortMode) sel.value = "order";
+      applyView();
+    }).catch(function(){ document.getElementById("title").textContent = "Could not load this playlist."; });
+    document.getElementById("plFilter").addEventListener("input", applyView);
+    document.getElementById("plSort").addEventListener("change", function(){ sortMode = this.value; savePrefs(); applyView(); });
+    document.getElementById("plView").addEventListener("click", function(){ viewMode = viewMode === "list" ? "grid" : "list"; savePrefs(); applyView(); });
+    document.getElementById("plShuffle").addEventListener("click", function(){
+      if(!allSongs.length) return;
+      queue = allSongs.slice();
+      for(var i = queue.length - 1; i > 0; i--){ var k = Math.floor(Math.random() * (i + 1)); var tmp = queue[i]; queue[i] = queue[k]; queue[k] = tmp; }
+      queueIdx = 0; setVideo(queue[0]);
+    });
+  } else if(channel){
     function loadOut(){
-      fetch("/api/out/" + encodeURIComponent(channel)).then(function(r){ return r.json(); }).then(function(j){ setVideo(j.video); }).catch(function(){});
+      fetch(withH("/api/out/" + encodeURIComponent(channel))).then(function(r){ return r.json(); }).then(function(j){ setVideo(j.video); }).catch(function(){});
     }
     loadOut(); setInterval(loadOut, 30000); // picks up a new Send within 30s
   } else {
     var s = slug || "main";
-    fetch("/api/stable/" + encodeURIComponent(s)).then(function(r){ return r.json(); }).then(function(j){
+    fetch(withH("/api/stable/" + encodeURIComponent(s))).then(function(r){ return r.json(); }).then(function(j){
       var videos = j.videos || [];
-      if(videos.length) setVideo(videos[0]);
+      queue = videos;
+      if(videos.length){ queueIdx = 0; setVideo(videos[0]); }
       else document.getElementById("title").textContent = "This stable is empty.";
       var rail = document.getElementById("rail");
-      videos.forEach(function(v){
+      videos.forEach(function(v, i){
         var b = document.createElement("button"); b.type = "button"; b.className = "vcard";
-        if(v.thumb){ var im = document.createElement("img"); im.src = v.thumb; im.alt = ""; b.appendChild(im); }
+        if(v.thumb){ var im = document.createElement("img"); im.src = v.thumb; im.alt = ""; if(v.kind === "song"){ im.style.height = "150px"; } b.appendChild(im); }
         var sp = document.createElement("span"); sp.textContent = v.title; b.appendChild(sp);
-        b.addEventListener("click", function(){ setVideo(v); });
+        b.addEventListener("click", function(){ queueIdx = i; setVideo(v); });
         rail.appendChild(b);
       });
     }).catch(function(){ document.getElementById("title").textContent = "Could not load this stable."; });
   }
+  if("serviceWorker" in navigator){ navigator.serviceWorker.register("/sw.js").catch(function(){}); }
 </script>
 </body>
 </html>

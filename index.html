@@ -6,19 +6,24 @@
 <title>Viewfinder — Video Source</title>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Viewfinder">
+<meta name="theme-color" content="#14161c">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
 <style>
   *{box-sizing:border-box}
-  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#14161c;color:#f2f0e9}
-  header{padding:18px 16px 6px}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#14161c;color:#f2f0e9;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+  header{padding:calc(18px + env(safe-area-inset-top)) 16px 6px}
   h1{margin:0;font-size:24px} h2{margin:0 0 8px;font-size:17px}
   .sub{color:#a7a294;font-size:13.5px;margin:4px 0 0}
-  main{padding:8px 16px 40px;max-width:880px;margin:0 auto}
+  main{padding:8px 16px calc(40px + env(safe-area-inset-bottom));max-width:880px;margin:0 auto}
   .card{background:#1e212b;border:1px solid #333845;border-radius:14px;padding:14px;margin:12px 0}
   .playerWrap{position:relative;padding-top:56.25%;background:#000;border-radius:10px;overflow:hidden}
   .playerWrap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
   .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-  input[type=text],input[type=url],input[type=search]{flex:1;min-width:140px;background:#12141a;color:#f2f0e9;border:1px solid #3a3f4f;border-radius:9px;padding:10px;font-size:15px}
+  input[type=text],input[type=url],input[type=search]{flex:1;min-width:140px;background:#12141a;color:#f2f0e9;border:1px solid #3a3f4f;border-radius:9px;padding:10px;font-size:16px}
   button{background:#2a2e3c;color:#f2f0e9;border:1px solid #454b5e;border-radius:9px;padding:9px 13px;font-size:14px;cursor:pointer}
   button.gold{background:#c9a227;border-color:#c9a227;color:#17181d;font-weight:600}
   button:active{transform:scale(.98)}
@@ -33,6 +38,12 @@
   .srow .t{flex:1;font-size:14px;line-height:1.35;min-width:0}
   .srow .b{display:flex;gap:5px;flex-wrap:wrap}
   .srow .b button{padding:6px 9px;font-size:12.5px}
+  .coverBox{display:none;text-align:center;padding:6px 0 2px}
+  .coverBox img{width:220px;height:220px;object-fit:cover;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+  .coverBox.on{display:block}
+  .playerWrap.compact{padding-top:90px}
+  #audioPlayer{width:100%;margin-top:8px;display:none}
+  .modeBtn.on{background:#c9a227;border-color:#c9a227;color:#17181d;font-weight:600}
   .small{color:#a7a294;font-size:13px;line-height:1.5}
   code{background:#12141a;border:1px solid #333845;border-radius:6px;padding:1px 6px;font-size:12.5px;word-break:break-all}
   #msg{min-height:20px}
@@ -40,17 +51,45 @@
 </head>
 <body>
 <header>
+  <img src="/tree-logo.png" alt="Viewfinder tree logo" style="width:64px;height:64px;border-radius:14px;display:block;margin-bottom:8px">
   <h1>🔭 Viewfinder</h1>
   <p class="sub">Describe a video, get 20, keep your picks in a stable — then serve them to any of your own players.</p>
+  <p id="hdrWelcome" style="color:#c9a227;font-weight:700;margin:6px 0 0;font-size:15px"></p>
+  <p class="small" id="hhBar" style="display:none;margin:4px 0 0">
+    Household code: <code id="hhCode"></code>
+    <button id="shareBtn" type="button" style="padding:4px 10px;font-size:12.5px;margin-left:6px">↗ Share this app</button>
+    <button id="switchBtn" type="button" style="padding:4px 10px;font-size:12.5px">Switch household</button>
+  </p>
 </header>
 <main>
+  <section class="card" id="setupCard" style="display:none">
+    <h2>Set up your Viewfinder</h2>
+    <p class="small" style="margin-top:0">Type your name and the app makes your household — your own stables and playlists, under your own code. Add a second name if you share it. Anyone who opens your share link joins this same household.</p>
+    <div class="row">
+      <input id="suName1" type="text" placeholder="Your name — e.g. Kailand" aria-label="Your name">
+      <input id="suName2" type="text" placeholder="Second name (optional)" aria-label="Second name, optional">
+      <button id="suCreate" class="gold" type="button">Create my household</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <input id="suCode" type="text" placeholder="Already have a household code? Paste it here" aria-label="Existing household code">
+      <button id="suJoin" type="button">Join</button>
+    </div>
+    <p class="small" id="suMsg"></p>
+  </section>
   <section class="card">
-    <div class="playerWrap"><iframe id="player" title="Viewfinder player" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+    <div class="coverBox" id="coverBox"><img id="coverImg" alt="Album cover"></div>
+    <div class="playerWrap" id="playerWrap"><iframe id="player" title="Viewfinder player" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+    <audio id="audioPlayer" controls></audio>
     <p class="small" id="nowPlaying" style="margin:8px 0 0">Nothing playing yet — search below, or tap Play on any video.</p>
   </section>
 
   <section class="card">
     <h2>Find videos</h2>
+    <div class="row" style="margin-bottom:8px">
+      <button id="modeVideo" class="modeBtn on" type="button">🎬 Video</button>
+      <button id="modeSong" class="modeBtn" type="button">🎵 Song</button>
+      <span class="small">Song mode finds official audio and shows album-cover art — made for playlists.</span>
+    </div>
     <div class="row">
       <input id="q" type="search" placeholder="Describe the video — e.g. dachshund playing in snow" aria-label="Describe the video you want">
       <button id="searchBtn" class="gold" type="button">Search</button>
@@ -78,14 +117,56 @@
       Now serving: <code id="epOut"></code><br>
       Player page: <code id="epPlay"></code></p>
   </section>
+
+  <section class="card">
+    <h2>🎵 Music playlists</h2>
+    <p class="small" style="margin-top:0">Playlists are the big collections — up to 5,000 songs each, as many playlists as you like. The fastest way to fill one: import a whole YouTube playlist by link.</p>
+    <div class="row">
+      <input id="plName" type="text" placeholder="Playlist name — e.g. Morning Workout" aria-label="Playlist name" style="flex:2">
+      <label class="small">Address <input id="plSlug" type="text" value="workout" style="flex:none;width:110px" aria-label="Playlist address"></label>
+    </div>
+    <div id="plList" style="margin-top:10px"></div>
+    <div class="row" style="margin-top:8px">
+      <input id="plImportUrl" type="url" placeholder="Paste a YouTube playlist link (…list=…)" aria-label="YouTube playlist link">
+      <button id="plImport" class="gold" type="button">Import playlist</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button id="plAppendStable" type="button">Add this stable’s songs to the playlist</button>
+      <button id="plOpen" type="button">Open playlist player</button>
+    </div>
+    <p class="small" id="plMsg"></p>
+    <p class="small">Playlist feed: <code id="epPlaylist"></code><br>
+      Playlist player: <code id="epPlaylistPlay"></code></p>
+  </section>
 </main>
 <script>
   var stable = [];
+  var HH = { code: "", people: [] };
   function $(id){ return document.getElementById(id); }
+  function hq(){ return HH.code ? ("h=" + encodeURIComponent(HH.code)) : ""; }
+  function withH(url){ return HH.code ? (url + (url.indexOf("?") >= 0 ? "&" : "?") + hq()) : url; }
   function msg(t){ $("msg").textContent = t || ""; }
+  var searchKind = "video";
+  function setKind(k){
+    searchKind = k;
+    $("modeVideo").className = "modeBtn" + (k === "video" ? " on" : "");
+    $("modeSong").className = "modeBtn" + (k === "song" ? " on" : "");
+    $("q").placeholder = k === "song" ? "Describe the song — e.g. upbeat 80s workout track" : "Describe the video — e.g. dachshund playing in snow";
+  }
   function play(v){
     if(!v) return;
-    if(v.embed){ $("player").src = v.embed + (v.provider === "youtube" ? "?rel=0" : ""); $("nowPlaying").textContent = "Now playing: " + v.title; }
+    var isSong = v.kind === "song";
+    $("coverBox").className = "coverBox" + (isSong && (v.cover || v.thumb) ? " on" : "");
+    if(isSong && (v.cover || v.thumb)) $("coverImg").src = v.cover || v.thumb;
+    $("playerWrap").className = "playerWrap" + (isSong ? " compact" : "");
+    var ap = $("audioPlayer");
+    if(v.provider === "audio"){
+      $("player").src = ""; ap.src = v.url; ap.style.display = "block"; ap.play().catch(function(){});
+      $("nowPlaying").textContent = "Now playing: " + v.title;
+      return;
+    }
+    ap.pause(); ap.removeAttribute("src"); ap.style.display = "none";
+    if(v.embed){ $("player").src = v.embed + (v.provider === "youtube" ? "?rel=0&autoplay=1" : ""); $("nowPlaying").textContent = "Now playing: " + v.title; }
     else { window.open(v.watch || v.url, "_blank", "noopener"); }
   }
   function copyText(t, btn){
@@ -96,13 +177,14 @@
   function channel(){ return ($("channel").value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-") || "main"); }
   function endpoints(){
     var base = location.origin;
-    $("epStable").textContent = base + "/api/stable/" + slug();
-    $("epOut").textContent = base + "/api/out/" + channel();
-    $("epPlay").textContent = base + "/play/" + slug();
+    var q = HH.code ? ("?h=" + HH.code) : "";
+    $("epStable").textContent = base + "/api/stable/" + slug() + q;
+    $("epOut").textContent = base + "/api/out/" + channel() + q;
+    $("epPlay").textContent = HH.code ? (base + "/play.html?slug=" + slug() + "&h=" + HH.code) : (base + "/play/" + slug());
   }
   function saveStable(){
     endpoints();
-    fetch("/api/stable", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: slug(), videos: stable }) })
+    fetch("/api/stable", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: slug(), videos: stable, h: HH.code || undefined }) })
       .then(function(r){ return r.json(); })
       .then(function(j){ if(j && j.stored === false) msg("Heads up: no storage connected yet, so this stable is only on this device for now. Connect a Vercel Blob store to make it permanent."); renderStable(); })
       .catch(function(){ renderStable(); });
@@ -110,7 +192,7 @@
   }
   function loadStable(){
     endpoints();
-    fetch("/api/stable/" + encodeURIComponent(slug()))
+    fetch(withH("/api/stable/" + encodeURIComponent(slug())))
       .then(function(r){ return r.json(); })
       .then(function(j){
         if(j && Array.isArray(j.videos) && j.videos.length){ stable = j.videos; }
@@ -124,7 +206,7 @@
     stable.push(v); saveStable(); msg("Added to your stable: " + v.title);
   }
   function sendTo(v){
-    fetch("/api/out", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ channel: channel(), video: v }) })
+    fetch("/api/out", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ channel: channel(), video: v, h: HH.code || undefined }) })
       .then(function(r){ return r.json(); })
       .then(function(j){ msg(j && j.stored === false ? "Sent, but storage is not connected yet — see the note above." : ("Now serving on channel “" + channel() + "”: " + v.title)); })
       .catch(function(){ msg("Send failed — check your connection and try again."); });
@@ -152,7 +234,7 @@
     var rail = $("results"); rail.innerHTML = "";
     videos.forEach(function(v){
       var c = document.createElement("div"); c.className = "vcard";
-      if(v.thumb){ var im = document.createElement("img"); im.src = v.thumb; im.alt = ""; c.appendChild(im); }
+      if(v.thumb){ var im = document.createElement("img"); im.src = v.thumb; im.alt = ""; if(v.kind === "song") im.style.height = "168px"; c.appendChild(im); }
       var t = document.createElement("div"); t.className = "t"; t.textContent = v.title; c.appendChild(t);
       var b = document.createElement("div"); b.className = "b";
       var p = document.createElement("button"); p.type = "button"; p.textContent = "▶ Play"; p.addEventListener("click", function(){ play(v); }); b.appendChild(p);
@@ -163,7 +245,7 @@
   $("searchBtn").addEventListener("click", function(){
     var q = $("q").value.trim(); if(!q){ msg("Describe the video first."); return; }
     msg("Searching…");
-    fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: q }) })
+    fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: q, kind: searchKind }) })
       .then(function(r){ return r.json(); })
       .then(function(j){
         if(j.error){ msg(j.diag || "Search did not work this time."); renderResults([]); return; }
@@ -185,10 +267,132 @@
       })
       .catch(function(){ msg("That link could not be read — check it and try again."); });
   });
+  function plSlug(){ return ($("plSlug").value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-") || "workout"); }
+  function plEndpoints(){
+    var q = HH.code ? ("?h=" + HH.code) : "";
+    $("epPlaylist").textContent = location.origin + "/api/playlist/" + plSlug() + q;
+    $("epPlaylistPlay").textContent = HH.code ? (location.origin + "/play.html?playlist=" + plSlug() + "&h=" + HH.code) : (location.origin + "/play/playlist/" + plSlug());
+  }
+  function playUrl(params){
+    if(HH.code) return "/play.html?" + params + "&h=" + HH.code;
+    return null; // caller falls back to the pretty path
+  }
+  $("plSlug").addEventListener("change", plEndpoints);
+  $("plImport").addEventListener("click", function(){
+    var url = $("plImportUrl").value.trim(); if(!url){ $("plMsg").textContent = "Paste a YouTube playlist link first."; return; }
+    $("plMsg").textContent = "Importing… big playlists can take a few seconds.";
+    fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: plSlug(), name: $("plName").value.trim(), action: "import", url: url, h: HH.code || undefined }) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if(j.error){ $("plMsg").textContent = j.diag || j.error; return; }
+        $("plMsg").textContent = "Imported " + j.total + " songs into “" + (j.name || plSlug()) + "”." + (j.stored === false ? " (Storage is not connected yet, so it is not saved — connect a Vercel Blob store.)" : "");
+        $("plImportUrl").value = ""; refreshPlaylists();
+      })
+      .catch(function(){ $("plMsg").textContent = "Import failed — check your connection and try again."; });
+  });
+  $("plAppendStable").addEventListener("click", function(){
+    var songs = stable.filter(function(v){ return v.kind === "song"; });
+    if(!songs.length){ $("plMsg").textContent = "This stable has no songs in it yet — search in Song mode and add some first."; return; }
+    fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: plSlug(), name: $("plName").value.trim(), action: "append", songs: songs, h: HH.code || undefined }) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){ $("plMsg").textContent = "Playlist “" + (j.name || plSlug()) + "” now holds " + j.total + " songs."; refreshPlaylists(); })
+      .catch(function(){ $("plMsg").textContent = "Could not add — check your connection and try again."; });
+  });
+  $("plOpen").addEventListener("click", function(){ window.open(playUrl("playlist=" + encodeURIComponent(plSlug())) || ("/play/playlist/" + encodeURIComponent(plSlug())), "_blank", "noopener"); });
+  function refreshPlaylists(){
+    fetch(withH("/api/playlist")).then(function(r){ return r.json(); }).then(function(j){
+      var box = $("plList"); box.innerHTML = "";
+      var list = (j && j.playlists) || [];
+      if(!list.length){ box.innerHTML = "<p class=\"small\">No playlists yet — import one above and it will live here by name.</p>"; return; }
+      var h = document.createElement("p"); h.className = "small"; h.textContent = "Your playlists:"; box.appendChild(h);
+      list.forEach(function(p){
+        var row = document.createElement("div"); row.className = "srow";
+        var t = document.createElement("div"); t.className = "t"; t.textContent = p.name + " · " + p.count + " songs"; row.appendChild(t);
+        var b = document.createElement("div"); b.className = "b";
+        function btn(label, fn){ var x = document.createElement("button"); x.type = "button"; x.textContent = label; x.addEventListener("click", fn); b.appendChild(x); }
+        btn("Open", function(){ $("plSlug").value = p.slug; $("plName").value = p.name; plEndpoints(); });
+        btn("▶ Player", function(){ window.open(playUrl("playlist=" + encodeURIComponent(p.slug)) || ("/play/playlist/" + encodeURIComponent(p.slug)), "_blank", "noopener"); });
+        btn("Rename", function(){
+          var nn = window.prompt("New name for this playlist:", p.name);
+          if(nn === null || !nn.trim()) return;
+          fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: p.slug, action: "rename", name: nn.trim(), h: HH.code || undefined }) })
+            .then(function(){ refreshPlaylists(); });
+        });
+        btn("Delete", function(){
+          if(!window.confirm("Delete the playlist “" + p.name + "” and all its songs?")) return;
+          fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: p.slug, action: "delete", h: HH.code || undefined }) })
+            .then(function(){ refreshPlaylists(); });
+        });
+        row.appendChild(b); box.appendChild(row);
+      });
+    }).catch(function(){});
+  }
+  refreshPlaylists();
+  plEndpoints();
+  $("modeVideo").addEventListener("click", function(){ setKind("video"); });
+  $("modeSong").addEventListener("click", function(){ setKind("song"); });
   $("loadStable").addEventListener("click", loadStable);
   $("slug").addEventListener("change", loadStable);
   $("channel").addEventListener("change", endpoints);
+  // ---------- Household setup (same pattern as MyMealPlanner) ----------
+  function applyHousehold(code, people){
+    HH.code = code; HH.people = people || [];
+    try { localStorage.setItem("vf-household", JSON.stringify(HH)); } catch(e){}
+    $("hdrWelcome").textContent = HH.people.length ? ("Welcome, " + HH.people.join(" & ")) : "";
+    $("hhCode").textContent = code;
+    $("hhBar").style.display = "block";
+    $("setupCard").style.display = "none";
+    try { history.replaceState(null, "", "/?h=" + encodeURIComponent(code)); } catch(e){}
+    endpoints(); plEndpoints(); loadStable(); refreshPlaylists();
+  }
+  function initHousehold(){
+    var params = new URLSearchParams(location.search);
+    var linkCode = params.get("h");
+    if(linkCode){
+      fetch("/api/household?h=" + encodeURIComponent(linkCode)).then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
+        if(j && j.code){ applyHousehold(j.code, j.people); }
+        else { $("setupCard").style.display = "block"; $("suMsg").textContent = "That household code was not found — create your own above, or check the code and join."; }
+      }).catch(function(){ $("setupCard").style.display = "block"; });
+      return;
+    }
+    try {
+      var saved = JSON.parse(localStorage.getItem("vf-household") || "null");
+      if(saved && saved.code){ HH.code = saved.code; HH.people = saved.people || []; $("hdrWelcome").textContent = HH.people.length ? ("Welcome, " + HH.people.join(" & ")) : ""; $("hhCode").textContent = saved.code; $("hhBar").style.display = "block"; return; }
+    } catch(e){}
+    $("setupCard").style.display = "block";
+  }
+  $("suCreate").addEventListener("click", function(){
+    var people = [$("suName1").value.trim(), $("suName2").value.trim()].filter(Boolean);
+    if(!people.length){ $("suMsg").textContent = "Type your name first."; return; }
+    $("suMsg").textContent = "Creating your household…";
+    fetch("/api/household", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create", people: people }) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if(j && j.code){ applyHousehold(j.code, j.people); if(j.stored === false) msg("Household made on this device — connect a Vercel Blob store so it is saved for good."); }
+        else $("suMsg").textContent = (j && j.error) || "Could not create the household — try again.";
+      })
+      .catch(function(){ $("suMsg").textContent = "Could not create the household — check your connection and try again."; });
+  });
+  $("suJoin").addEventListener("click", function(){
+    var code = $("suCode").value.trim().toLowerCase(); if(!code){ $("suMsg").textContent = "Paste a household code first."; return; }
+    fetch("/api/household?h=" + encodeURIComponent(code)).then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
+      if(j && j.code) applyHousehold(j.code, j.people);
+      else $("suMsg").textContent = "No household with that code — check it and try again.";
+    }).catch(function(){ $("suMsg").textContent = "Could not look that code up — check your connection."; });
+  });
+  $("shareBtn").addEventListener("click", function(){
+    var link = location.origin + "/?h=" + HH.code;
+    copyText(link, $("shareBtn"));
+    msg("Share link copied: " + link + " — whoever opens it joins your household.");
+  });
+  $("switchBtn").addEventListener("click", function(){
+    if(!window.confirm("Switch household on this device? Your current household stays saved under its code.")) return;
+    try { localStorage.removeItem("vf-household"); } catch(e){}
+    location.href = location.pathname;
+  });
+  initHousehold();
   endpoints(); loadStable();
+  if("serviceWorker" in navigator){ navigator.serviceWorker.register("/sw.js").catch(function(){}); }
 </script>
 </body>
 </html>
