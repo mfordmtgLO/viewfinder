@@ -161,6 +161,17 @@ function csvWords(s, n) {
   return String(s || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length >= 3).slice(0, n);
 }
 
+const CSV_STOP = new Set(['official', 'audio', 'video', 'lyrics', 'lyric', 'song', 'music', 'hd', 'hq', 'full', 'album', 'version', 'remaster', 'remastered', 'the', 'and', 'feat', 'ft']);
+// A match only counts if the found item's words actually carry the
+// track's distinctive words or the artist's name — search engines
+// always return SOMETHING, and an unguarded first hit imports junk.
+function csvRelevant(haystack, artist, title) {
+  const hay = String(haystack || '').toLowerCase();
+  const words = csvWords(title, 4).filter(w => !CSV_STOP.has(w)).concat(csvWords(artist, 2).filter(w => !CSV_STOP.has(w)));
+  if (!words.length) return true;
+  return words.some(w => hay.includes(w));
+}
+
 // CSV import matching: one row (artist + title) -> one playable song.
 // Archive first (free): the title words must be in the item title, and
 // the artist must appear in the title or the creator field.
@@ -178,7 +189,8 @@ async function csvMatchArchive(artist, title) {
     const c = String(Array.isArray(d.creator) ? d.creator.join(' ') : (d.creator || '')).toLowerCase();
     const t = String(d.title || '').toLowerCase();
     return aw.length && aw.some(w => c.includes(w) || t.includes(w));
-  }) || docs[0];
+  }) || (aw.length ? null : docs[0]);
+  if (!doc) return null;
   const mr = await fetch('https://archive.org/metadata/' + encodeURIComponent(doc.identifier));
   const mj = await mr.json();
   const files = (mj.files || []).filter(f => f && /\.mp3$/i.test(f.name || '') && /mp3/i.test(f.format || ''));
@@ -188,6 +200,7 @@ async function csvMatchArchive(artist, title) {
   const creator = doc.creator ? String(Array.isArray(doc.creator) ? doc.creator[0] : doc.creator).slice(0, 80) : '';
   const img = 'https://archive.org/services/img/' + doc.identifier;
   const track = String(pick.title || '').trim();
+  if (!csvRelevant(track + ' ' + String(doc.title || ''), artist, title)) return null;
   return {
     title: ((creator ? creator + ' - ' : '') + (track || title)).slice(0, 200),
     provider: 'audio', kind: 'song', id: doc.identifier,
@@ -248,7 +261,7 @@ export default async function handler(req, res) {
         try { song = await csvMatchArchive(artist, title); } catch (e) {}
         if (!song && ytKey && ytBudget > 0) {
           ytBudget--;
-          try { const vids = await mixYoutube((artist + ' ' + title).trim(), ytKey); song = vids[0] || null; } catch (e) {}
+          try { const vids = await mixYoutube((artist + ' ' + title).trim(), ytKey); song = vids.find(v => csvRelevant(v.title, artist, title)) || null; } catch (e) {}
         }
         results[g + gi] = { artist, title, song };
       }));
