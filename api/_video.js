@@ -44,10 +44,12 @@ export function parseVideoUrl(raw, title) {
     };
   }
   if (/\.(mp3|m4a|ogg|wav)(\?|#|$)/i.test(url)) {
+    const am = url.match(/archive\.org\/download\/([^/]+)\//i);
+    const cov = am ? 'https://archive.org/services/img/' + am[1] : '';
     return {
       title: String(title || 'Audio track').slice(0, 200),
       provider: 'audio', kind: 'song', id: '',
-      watch: url, embed: null, url: url, thumb: '', cover: '',
+      watch: url, embed: null, url: url, thumb: cov, cover: cov,
     };
   }
   m = url.match(/instagram\.com\/(reel|p|tv)\/([\w-]+)/i);
