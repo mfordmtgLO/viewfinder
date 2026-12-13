@@ -38,6 +38,8 @@
   body.compact main section.card:not(#viewerCard):not(#pinCard){display:none !important}
   .plGroupHead{font-size:15.5px;margin:16px 0 2px;color:#c9a227}
   html.light .plGroupHead{color:#0B2240}
+  .chChip{display:inline-flex;align-items:center;gap:2px;margin:0 6px 6px 0}
+  .chChip .x{padding:2px 7px;font-size:12px}
   body.compact header .sub{display:none}
   .srow img{width:86px;height:52px;object-fit:cover;border-radius:6px;background:#000;flex:none}
   .srow .t{flex:1 1 170px;font-size:14px;line-height:1.35;min-width:0}
@@ -242,6 +244,7 @@
       <input id="chInput" type="text" placeholder="Channel link or @handle — e.g. https://youtube.com/@mikeford1472" aria-label="YouTube channel link or handle" style="flex:2">
       <button id="chGo" class="gold" type="button">Open channel</button>
     </div>
+    <div id="chSaved" style="margin-top:8px"></div>
     <div id="chBody" style="margin-top:10px"></div>
     <p class="small" id="chMsg"></p>
   </section>
@@ -922,7 +925,55 @@
 
   // ---- YouTube Channel card ----
   var chData = null;
-  try{ var savedCh = localStorage.getItem("vf-channel"); if(savedCh) $("chInput").value = savedCh; }catch(e){}
+  var chSavedList = [];
+  try{ chSavedList = JSON.parse(localStorage.getItem("vf-channels") || "[]"); }catch(e){}
+  if(!Array.isArray(chSavedList)) chSavedList = [];
+  function saveChList(){ try{ localStorage.setItem("vf-channels", JSON.stringify(chSavedList.slice(0, 12))); }catch(e){} }
+  try{ var legacyCh = localStorage.getItem("vf-channel"); if(legacyCh && !chSavedList.some(function(c){ return c.input === legacyCh; })){ chSavedList.push({ input: legacyCh, title: "" }); saveChList(); } }catch(e){}
+  if(chSavedList.length) $("chInput").value = chSavedList[0].input;
+  function renderChSaved(){
+    var box = $("chSaved"); box.innerHTML = "";
+    if(!chSavedList.length) return;
+    var lbl = document.createElement("span"); lbl.className = "small"; lbl.textContent = "Your channels: "; box.appendChild(lbl);
+    chSavedList.forEach(function(c, idx){
+      var chip = document.createElement("span"); chip.className = "chChip";
+      var b = document.createElement("button"); b.type = "button"; b.textContent = c.title || c.input;
+      b.addEventListener("click", function(){ $("chInput").value = c.input; openChannel(); });
+      chip.appendChild(b);
+      var x = document.createElement("button"); x.type = "button"; x.className = "x"; x.textContent = "✕"; x.setAttribute("aria-label", "Forget this channel");
+      x.addEventListener("click", function(){ chSavedList.splice(idx, 1); saveChList(); renderChSaved(); });
+      chip.appendChild(x); box.appendChild(chip);
+    });
+    var row = document.createElement("div"); row.className = "row"; row.style.marginTop = "2px";
+    var all = document.createElement("button"); all.type = "button"; all.textContent = "⬇ Import all playlists from all channels";
+    all.addEventListener("click", function(){ importAllChannels(all); });
+    row.appendChild(all); box.appendChild(row);
+  }
+  function importAllChannels(btn){
+    btn.disabled = true;
+    var queue = chSavedList.slice(); var donePl = 0, totalPl = 0, failedCh = 0;
+    function nextCh(){
+      if(!queue.length){ sfx("fanfare"); $("chMsg").textContent = "Imported " + donePl + " of " + totalPl + " playlists from your channels ✓ — find them under the YouTube header in Music playlists, A–Z." + (failedCh ? " " + failedCh + " channel(s) could not be opened." : ""); btn.disabled = false; refreshPlaylists(); return; }
+      var c = queue.shift();
+      var param = c.input.indexOf("http") === 0 ? "url=" + encodeURIComponent(c.input) : "handle=" + encodeURIComponent(c.input);
+      $("chMsg").textContent = "Opening " + (c.title || c.input) + "…";
+      fetch("/api/channel?" + param).then(function(r){ return r.json(); }).then(function(j){
+        if(!j || j.error || !j.playlists){ failedCh++; nextCh(); return; }
+        var pls = j.playlists; totalPl += pls.length; var i = 0;
+        function step(){
+          if(i >= pls.length){ nextCh(); return; }
+          var pl = pls[i]; i++;
+          $("chMsg").textContent = "Importing “" + pl.title + "” from " + (j.channel.title || "channel") + " (" + (donePl + 1) + " done)…";
+          fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "import", url: "https://www.youtube.com/playlist?list=" + pl.id, h: HH.code || undefined }) })
+            .then(function(r){ return r.json(); })
+            .then(function(ij){ if(ij && !ij.error){ donePl++; noteFreshPl({ slug: ij.playlist, name: ij.name, count: ij.total, source: "youtube" }); } step(); })
+            .catch(function(){ step(); });
+        }
+        step();
+      }).catch(function(){ failedCh++; nextCh(); });
+    }
+    nextCh();
+  }
   function chImport(pl, btn){
     btn.disabled = true; var was = btn.textContent; btn.textContent = "Importing…";
     fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "import", url: "https://www.youtube.com/playlist?list=" + pl.id, h: HH.code || undefined }) })
@@ -985,16 +1036,22 @@
     }
     chData.playlists.forEach(function(pl){ box.appendChild(chRow(pl, false)); });
   }
-  $("chGo").addEventListener("click", function(){
+  function openChannel(){
     var v = $("chInput").value.trim(); if(!v){ $("chMsg").textContent = "Paste a channel link or @handle first."; return; }
-    try{ localStorage.setItem("vf-channel", v); }catch(e){}
     $("chMsg").textContent = "Opening the channel…";
     var param = v.indexOf("http") === 0 ? "url=" + encodeURIComponent(v) : "handle=" + encodeURIComponent(v);
     fetch("/api/channel?" + param).then(function(r){ return r.json(); }).then(function(j){
       if(!j || j.error){ $("chMsg").textContent = (j && (j.diag || j.error)) || "That channel could not be opened."; $("chBody").innerHTML = ""; return; }
-      chData = j; $("chMsg").textContent = ""; renderChannel();
+      chData = j; $("chMsg").textContent = "";
+      var found = false;
+      chSavedList.forEach(function(c){ if(c.input === v){ c.title = j.channel.title; found = true; } });
+      if(!found) chSavedList.push({ input: v, title: j.channel.title });
+      saveChList(); renderChSaved();
+      renderChannel();
     }).catch(function(){ $("chMsg").textContent = "Could not reach YouTube — try again."; });
-  });
+  }
+  $("chGo").addEventListener("click", openChannel);
+  renderChSaved();
   var plChecked = new Set();
   function paintPlShare(){
     var btn = $("plShareSel"); if(!btn) return;
