@@ -1,0 +1,142 @@
+// Music playlists — the large-scale sibling of the stable.
+// A stable is 20 curated items for serving to a player. A PLAYLIST is a
+// music collection: up to 5,000 songs per playlist, as many playlists as
+// you like (50 playlists x a few thousand songs is the design case).
+//   GET  /api/playlist/<slug>?offset=0&limit=200   -> one page + total
+//   GET  /api/playlist/<slug>?full=1               -> everything
+//   POST /api/playlist { slug, songs }             -> replace (max 5000)
+//   POST /api/playlist { slug, action:"append", songs }
+//   POST /api/playlist { slug, action:"import", url }  -> import a whole
+//        YouTube playlist by link. Cheap on quota: playlistItems.list is
+//        1 unit per 50 songs (a search is 100), so bulk comes in by
+//        import and pasted links, not by searching song by song.
+import { readJson, writeJson } from './_blob.js';
+import { cleanVideo, slugify, ytVideo } from './_video.js';
+import { nsPrefix } from './_households.js';
+
+const MAX_SONGS = 5000;
+const PATH = (prefix, slug) => prefix + 'playlist-' + slug + '.json';
+const INDEX_PATH = (prefix) => prefix + 'playlists-index.json';
+
+async function load(prefix, slug) {
+  const d = await readJson(PATH(prefix, slug), { playlist: slug, name: '', updated: null, songs: [] });
+  return { playlist: slug, name: String(d.name || ''), updated: d.updated || null, songs: Array.isArray(d.songs) ? d.songs : [] };
+}
+
+// The naming registry: every playlist has a human name ("Morning Workout")
+// on top of its slug ("morning-workout"). The index lists them all so the
+// dashboard can show Your Playlists without scanning storage.
+async function loadIndex(prefix) {
+  const d = await readJson(INDEX_PATH(prefix), { playlists: [] });
+  return Array.isArray(d.playlists) ? d.playlists : [];
+}
+
+async function saveWithIndex(prefix, data) {
+  const stored = await writeJson(PATH(prefix, data.playlist), data);
+  const idx = (await loadIndex(prefix)).filter(p => p.slug !== data.playlist);
+  idx.push({ slug: data.playlist, name: data.name || data.playlist, count: data.songs.length, updated: data.updated });
+  idx.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  await writeJson(INDEX_PATH(prefix), { playlists: idx });
+  return stored;
+}
+
+async function removeFromIndex(prefix, slug) {
+  const idx = (await loadIndex(prefix)).filter(p => p.slug !== slug);
+  await writeJson(INDEX_PATH(prefix), { playlists: idx });
+  await writeJson(PATH(prefix, slug), { playlist: slug, name: '', updated: new Date().toISOString(), songs: [] });
+}
+
+async function importYoutubePlaylist(url, ytKey) {
+  const m = String(url || '').match(/[?&]list=([\w-]+)/);
+  if (!m) return { error: 'That link has no YouTube playlist id (list=…) in it.' };
+  if (!ytKey) return { error: 'no_youtube_key', diag: 'YOUTUBE_API_KEY is not set on this deployment yet.' };
+  const songs = [];
+  let pageToken = '';
+  while (songs.length < MAX_SONGS) {
+    const u = 'https://youtube.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId='
+      + encodeURIComponent(m[1]) + (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : '')
+      + '&key=' + encodeURIComponent(ytKey);
+    const r = await fetch(u);
+    const j = await r.json();
+    if (!r.ok) return { error: 'youtube_error', diag: ((j.error || {}).message || ('HTTP ' + r.status)) };
+    for (const it of (j.items || [])) {
+      const sn = it.snippet || {};
+      const id = sn.resourceId && sn.resourceId.videoId;
+      if (!id) continue;
+      if (sn.title === 'Deleted video' || sn.title === 'Private video') continue;
+      const thumb = ((sn.thumbnails || {}).high || (sn.thumbnails || {}).medium || {}).url || '';
+      songs.push(ytVideo(id, sn.title || 'YouTube song', thumb, 'song'));
+    }
+    pageToken = j.nextPageToken || '';
+    if (!pageToken) break;
+  }
+  return { songs };
+}
+
+export default async function handler(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') { res.status(204).end(); return; }
+
+  if (req.method === 'GET') {
+    if (!req.query.slug) { // no slug = list every playlist (the directory)
+      res.status(200).json({ playlists: await loadIndex(nsPrefix(req.query.h)) });
+      return;
+    }
+    const slug = slugify(req.query.slug || 'main', 'main');
+    const data = await load(nsPrefix(req.query.h), slug);
+    const total = data.songs.length;
+    if (req.query.full === '1') { res.status(200).json({ ...data, total }); return; }
+    const offset = Math.max(0, parseInt(req.query.offset || '0', 10) || 0);
+    const limit = Math.min(500, Math.max(1, parseInt(req.query.limit || '200', 10) || 200));
+    res.status(200).json({ playlist: slug, updated: data.updated, total, offset, limit, songs: data.songs.slice(offset, offset + limit) });
+    return;
+  }
+
+  if (req.method === 'POST') {
+    const body = req.body || {};
+    const prefix = nsPrefix(body.h);
+    const slug = slugify(body.slug || 'main', 'main');
+    const name = String(body.name || '').trim().slice(0, 80);
+
+    if (body.action === 'rename') {
+      if (!name) { res.status(400).json({ error: 'A name is required.' }); return; }
+      const cur = await load(prefix, slug);
+      const data = { ...cur, name, updated: new Date().toISOString() };
+      const stored = await saveWithIndex(prefix, data);
+      res.status(200).json({ ...data, total: data.songs.length, stored });
+      return;
+    }
+    if (body.action === 'delete') {
+      await removeFromIndex(prefix, slug);
+      res.status(200).json({ deleted: slug });
+      return;
+    }
+    if (body.action === 'import') {
+      const out = await importYoutubePlaylist(body.url, process.env.YOUTUBE_API_KEY);
+      if (out.error) { res.status(200).json(out); return; }
+      const cur = await load(prefix, slug);
+      const data = { playlist: slug, name: name || cur.name || slug, updated: new Date().toISOString(), songs: out.songs.slice(0, MAX_SONGS) };
+      const stored = await saveWithIndex(prefix, data);
+      res.status(200).json({ ...data, total: data.songs.length, stored });
+      return;
+    }
+    const incoming = (Array.isArray(body.songs) ? body.songs : []).map(v => cleanVideo(v)).filter(Boolean);
+    let songs = incoming;
+    let keepName = name;
+    if (body.action === 'append') {
+      const cur = await load(prefix, slug);
+      keepName = name || cur.name || slug;
+      const seen = new Set(cur.songs.map(s => (s.provider + ':' + (s.id || s.url))));
+      songs = cur.songs.concat(incoming.filter(s => !seen.has(s.provider + ':' + (s.id || s.url))));
+    }
+    songs = songs.slice(0, MAX_SONGS);
+    const data = { playlist: slug, name: keepName || slug, updated: new Date().toISOString(), songs };
+    const stored = await saveWithIndex(prefix, data);
+    res.status(200).json({ ...data, total: songs.length, stored });
+    return;
+  }
+
+  res.status(405).json({ error: 'GET or POST only' });
+}

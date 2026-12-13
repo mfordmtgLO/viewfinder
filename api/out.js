@@ -5,6 +5,7 @@
 //   fetch('/api/out/forge').then(r => r.json()).then(v => player.src = v.video.embed)
 import { readJson, writeJson } from './_blob.js';
 import { cleanVideo, slugify } from './_video.js';
+import { nsPrefix } from './_households.js';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -14,7 +15,7 @@ export default async function handler(req, res) {
 
   if (req.method === 'GET') {
     const channel = slugify(req.query.channel || 'main', 'main');
-    const data = await readJson('viewfinder/out-' + channel + '.json', { channel, updated: null, video: null });
+    const data = await readJson(nsPrefix(req.query.h) + 'out-' + channel + '.json', { channel, updated: null, video: null });
     res.status(200).json({ channel, updated: data.updated || null, video: data.video || null });
     return;
   }
@@ -24,7 +25,7 @@ export default async function handler(req, res) {
     const video = cleanVideo(req.body && req.body.video);
     if (!video) { res.status(400).json({ error: 'That video could not be read.' }); return; }
     const data = { channel, updated: new Date().toISOString(), video };
-    const stored = await writeJson('viewfinder/out-' + channel + '.json', data);
+    const stored = await writeJson(nsPrefix(req.body && req.body.h) + 'out-' + channel + '.json', data);
     res.status(200).json({ ...data, stored });
     return;
   }

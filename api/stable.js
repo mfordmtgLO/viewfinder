@@ -4,6 +4,7 @@
 // Open CORS, GET-friendly: Mike's own sites fetch it, nothing sensitive.
 import { readJson, writeJson } from './_blob.js';
 import { cleanVideo, slugify } from './_video.js';
+import { nsPrefix } from './_households.js';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -13,7 +14,7 @@ export default async function handler(req, res) {
 
   if (req.method === 'GET') {
     const slug = slugify(req.query.slug || 'main', 'main');
-    const data = await readJson('viewfinder/stable-' + slug + '.json', { stable: slug, updated: null, videos: [] });
+    const data = await readJson(nsPrefix(req.query.h) + 'stable-' + slug + '.json', { stable: slug, updated: null, videos: [] });
     res.status(200).json({ stable: slug, updated: data.updated || null, videos: Array.isArray(data.videos) ? data.videos : [] });
     return;
   }
@@ -23,7 +24,7 @@ export default async function handler(req, res) {
     const raw = Array.isArray(req.body && req.body.videos) ? req.body.videos : [];
     const videos = raw.map(v => cleanVideo(v)).filter(Boolean).slice(0, 20);
     const data = { stable: slug, updated: new Date().toISOString(), videos };
-    const stored = await writeJson('viewfinder/stable-' + slug + '.json', data);
+    const stored = await writeJson(nsPrefix(req.body && req.body.h) + 'stable-' + slug + '.json', data);
     res.status(200).json({ ...data, stored });
     return;
   }
