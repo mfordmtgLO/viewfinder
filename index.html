@@ -522,6 +522,8 @@
     };
   }
   function pinState(){ return { page: "home", nowPlaying: pinNow ? { title: pinNow.title, artist: artistOfSong(pinNow), album: pinNow.album || "" } : null, pending: pinPending, runMode: pinRun, channels: (typeof chSavedList !== "undefined" ? chSavedList : []).map(function(c){ var o = { title: c.title || c.input }; if(c.count != null) o.playlists = c.count; return o; }) }; }
+  function normAlbumName(s){ return String(s || "").toLowerCase().replace(/\([^)]*\)/g, " ").replace(/\[[^\]]*\]/g, " ").replace(/[^a-z0-9]+/g, " ").replace(/\b(remaster|remastered|deluxe|edition|anniversary|expanded)\b/g, " ").replace(/\s+/g, " ").trim(); }
+  function albumNameSlug(album){ var t = normAlbumName(album); if(!t) return null; var hit = null; (playlistDirCache || []).forEach(function(p){ if(hit || !p || !p.name) return; var n = normAlbumName(p.name); if(n === t || (t.length >= 4 && n.indexOf(t) >= 0) || (n.length >= 4 && t.indexOf(n) >= 0)) hit = p.slug; }); return hit; }
   function scanPlaylistsFor(matchFn, cb){
     var cands = [{ slug: "favorites", songs: favs }].concat(playlistDirCache.slice(0, 12).map(function(p){ return { slug: p.slug, songs: null }; }));
     var i = 0;
@@ -547,12 +549,12 @@
     } else if(a.type === "play_album" && a.album){
       scanPlaylistsFor(function(s){ return albumOfSong(s).toLowerCase() === String(a.album).toLowerCase(); }, function(slug){
         if(slug) location.href = "/play.html?playlist=" + encodeURIComponent(slug) + "&album=" + encodeURIComponent(a.album) + hh;
-        else $("pinSay").textContent = "Pin: I couldn't find that album in your library after all.";
+        else { var nsA = albumNameSlug(a.album); if(nsA) location.href = "/play.html?playlist=" + encodeURIComponent(nsA) + hh; else $("pinSay").textContent = "Pin: I couldn't find that album in your library after all."; }
       });
     } else if(a.type === "shuffle_album" && a.album){
       scanPlaylistsFor(function(s){ return albumOfSong(s).toLowerCase() === String(a.album).toLowerCase(); }, function(slug){
         if(slug) location.href = "/play.html?playlist=" + encodeURIComponent(slug) + "&album=" + encodeURIComponent(a.album) + "&shuffle=1" + hh;
-        else $("pinSay").textContent = "Pin: I couldn't find that album in your library after all.";
+        else { var nsS = albumNameSlug(a.album); if(nsS) location.href = "/play.html?playlist=" + encodeURIComponent(nsS) + "&shuffle=1" + hh; else $("pinSay").textContent = "Pin: I couldn't find that album in your library after all."; }
       });
     } else if(a.type === "shuffle_artist" && a.artist){
       location.href = "/play.html?artist=" + encodeURIComponent(a.artist) + "&shuffle=1" + hh;
