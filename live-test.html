@@ -61,11 +61,18 @@ function run(label, body){
       var url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService." + (j.locked ? "BidiGenerateContentConstrained" : "BidiGenerateContent") + "?access_token=" + encodeURIComponent(j.token);
       log("connecting: …" + (j.locked ? "BidiGenerateContentConstrained" : "BidiGenerateContent"));
       ws = new WebSocket(url);
+      ws.binaryType = "arraybuffer";
       ws.onopen = function(){
         log("socket OPEN — sending the setup frame", "ok");
         if(j.setup){ try { ws.send(JSON.stringify({ setup: j.setup })); log("setup sent (" + JSON.stringify(j.setup).length + " chars)"); } catch(e){ log("setup send failed: " + e.message, "err"); } }
       };
       ws.onmessage = function(ev){
+        if(typeof ev.data !== "string"){
+          var dec = (ev.data instanceof ArrayBuffer) ? new TextDecoder().decode(ev.data) : null;
+          if(dec !== null){ ev = { data: dec }; }
+          else if(ev.data && ev.data.text){ ev.data.text().then(function(txt){ ws.onmessage({ data: txt }); }); return; }
+          else { log("binary message I can't read", "err"); return; }
+        }
         var msg; try { msg = JSON.parse(ev.data); } catch(e){ log("raw non-JSON message: " + String(ev.data).slice(0, 200), "err"); return; }
         if(msg.setupComplete){
           log("★ SETUP COMPLETE — asking her to say hello", "ok");
