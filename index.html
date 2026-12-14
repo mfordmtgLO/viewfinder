@@ -544,7 +544,7 @@
     } else if(a.type === "import_channel" && a.channel){
       pinChannelGo(a.channel, true);
     } else if(a.type === "pause"){ pausePlayback(); }
-    else if(a.type === "resume"){ resumePlayback(); }
+    else if(a.type === "resume"){ if(pinNow) resumePlayback(); else { var ra = []; try { ra = JSON.parse(localStorage.getItem("vf-recent") || "[]"); } catch(e){} if(ra.length && ra[0].v) play(ra[0].v); else resumePlayback(); } }
     else if(a.type === "restart"){ if(pinNow) play(pinNow); }
     else if(a.type === "sleep"){ pinSleepHome(a.minutes); }
     else if(a.type === "shuffle_all"){ location.href = "/play.html?dj=all" + hh; }
