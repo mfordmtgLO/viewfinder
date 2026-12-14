@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Pin — connection test</title>
+<style>
+  body{font-family:-apple-system,system-ui,sans-serif;background:#17181d;color:#f2f0e9;margin:0;padding:16px}
+  h1{font-size:19px;margin:4px 0 8px}
+  p{color:#a7a294;font-size:14px;line-height:1.45}
+  button{display:block;width:100%;margin:8px 0;padding:13px;border-radius:10px;border:1px solid #454b5e;background:#2a2e3c;color:#f2f0e9;font-size:15px;cursor:pointer}
+  button:active{background:#c9a227;color:#17181d}
+  #stop{background:#4a2430;border-color:#7a3040}
+  #log{white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,Menlo,monospace;font-size:11.5px;background:#0e0f13;border:1px solid #333;border-radius:10px;padding:10px;margin-top:12px;min-height:200px}
+  .ok{color:#8fd18a}.err{color:#ff9a9a}.dim{color:#8a8f7a}
+</style>
+</head>
+<body>
+<h1>🎙 Live Pin — connection test</h1>
+<p>Tap ONE test, wait ~20 seconds, then screenshot the log below and send it to Kendo. Each test connects, asks Pin to say hello out loud, and prints everything the server sends back.</p>
+<button id="tA" type="button">Test A — gemini-4-live, tiny setup</button>
+<button id="tB" type="button">Test B — gemini-3.8-live, tiny setup</button>
+<button id="tC" type="button">Test C — gemini-4-live, full Pin setup</button>
+<button id="stop" type="button">Stop</button>
+<div id="log">Log will appear here.</div>
+<script>
+var logEl = document.getElementById("log"), ws = null, audioChunks = 0, actx = null, nextT = 0;
+function log(msg, cls){
+  var line = document.createElement("div");
+  if(cls) line.className = cls;
+  line.textContent = new Date().toLocaleTimeString() + "  " + msg;
+  if(logEl.textContent.indexOf("Log will appear") === 0) logEl.textContent = "";
+  logEl.appendChild(line);
+  line.scrollIntoView({ block: "end" });
+}
+function playPcm(b64){
+  try {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if(!actx){ actx = new AC({ sampleRate: 24000 }); nextT = 0; }
+    if(actx.state === "suspended") actx.resume();
+    var bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for(var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    var pcm = new Int16Array(bytes.buffer, 0, Math.floor(bytes.length / 2));
+    if(!pcm.length) return;
+    var buf = actx.createBuffer(1, pcm.length, 24000), ch = buf.getChannelData(0);
+    for(var j = 0; j < pcm.length; j++) ch[j] = pcm[j] / 32768;
+    var src = actx.createBufferSource(); src.buffer = buf; src.connect(actx.destination);
+    var t = Math.max(actx.currentTime + 0.05, nextT); src.start(t); nextT = t + buf.duration;
+  } catch(e){ log("audio play error: " + e.message, "err"); }
+}
+function stopAll(){ if(ws){ try { ws.onclose = null; ws.close(); } catch(e){} ws = null; log("— stopped by you —", "dim"); } }
+function run(label, body){
+  stopAll(); audioChunks = 0;
+  log("=== " + label + " ===");
+  log("asking the server for a session ticket…");
+  fetch("/api/live-token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    .then(function(r){ return r.json(); })
+    .then(function(j){
+      if(!j || j.error || !j.token){ log("TICKET FAILED: " + ((j && j.error) || "no answer"), "err"); return; }
+      log("ticket ok — model " + j.model + ", locked " + j.locked + ", setup " + JSON.stringify(j.setup || {}).length + " chars", "ok");
+      var url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService." + (j.locked ? "BidiGenerateContentConstrained" : "BidiGenerateContent") + "?access_token=" + encodeURIComponent(j.token);
+      log("connecting: …" + (j.locked ? "BidiGenerateContentConstrained" : "BidiGenerateContent"));
+      ws = new WebSocket(url);
+      ws.onopen = function(){
+        log("socket OPEN — sending the setup frame", "ok");
+        if(j.setup){ try { ws.send(JSON.stringify({ setup: j.setup })); log("setup sent (" + JSON.stringify(j.setup).length + " chars)"); } catch(e){ log("setup send failed: " + e.message, "err"); } }
+      };
+      ws.onmessage = function(ev){
+        var msg; try { msg = JSON.parse(ev.data); } catch(e){ log("raw non-JSON message: " + String(ev.data).slice(0, 200), "err"); return; }
+        if(msg.setupComplete){
+          log("★ SETUP COMPLETE — asking her to say hello", "ok");
+          try { ws.send(JSON.stringify({ clientContent: { turns: [{ role: "user", parts: [{ text: "Say exactly: Hi Mike, this is Pin, live at last." }] }], turnComplete: true } })); } catch(e){}
+          return;
+        }
+        if(msg.serverContent){
+          var sc = msg.serverContent, parts = (sc.modelTurn && sc.modelTurn.parts) || [];
+          var kinds = [];
+          parts.forEach(function(p){
+            if(p.inlineData){ audioChunks++; playPcm(p.inlineData.data); kinds.push("audio#" + audioChunks + "(" + Math.round((p.inlineData.data || "").length / 1024) + "KB)"); }
+            else if(p.text) kinds.push("text:" + p.text.slice(0, 80));
+            else kinds.push(Object.keys(p).join(","));
+          });
+          if(sc.outputTranscription) kinds.push("transcript:" + (sc.outputTranscription.text || "").slice(0, 80));
+          if(sc.turnComplete) kinds.push("TURN COMPLETE");
+          if(kinds.length) log("server: " + kinds.join(" | "), "ok");
+          return;
+        }
+        log("server message: " + JSON.stringify(msg).slice(0, 300), "dim");
+      };
+      ws.onerror = function(){ log("socket ERROR event", "err"); };
+      ws.onclose = function(ev){ log("socket CLOSED — code " + ev.code + (ev.reason ? ", reason: " + ev.reason : "") + (ev.wasClean ? ", clean" : ", NOT clean"), ev.code === 1000 ? "dim" : "err"); };
+    })
+    .catch(function(e){ log("ticket request failed: " + e.message, "err"); });
+}
+document.getElementById("tA").addEventListener("click", function(){ run("Test A — gemini-4-live, tiny setup", { mode: "minimal", model: "gemini-4-live" }); });
+document.getElementById("tB").addEventListener("click", function(){ run("Test B — gemini-3.8-live, tiny setup", { mode: "minimal", model: "gemini-3.8-live" }); });
+document.getElementById("tC").addEventListener("click", function(){ run("Test C — gemini-4-live, full Pin setup", { catalog: { playlists: [{ name: "Test Tunes", slug: "test-tunes", count: 3 }], stable: [] }, state: { nowPlaying: null } }); });
+document.getElementById("stop").addEventListener("click", stopAll);
+</script>
+</body>
+</html>
