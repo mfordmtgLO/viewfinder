@@ -33,14 +33,25 @@ export default async function handler(req, res) {
         if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
         const dupe = list.find(a => a.slug === slug && String(a.project).toLowerCase() === project.toLowerCase());
         if (dupe) { res.status(200).json({ ok: true, dupe: true, assignments: list }); return; }
-        list.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), project, url, slug, name, created: new Date().toISOString() });
+        const token = 'ft' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 10);
+        list.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), project, url, slug, name, token, created: new Date().toISOString() });
         await writeJson(path, { assignments: list });
+        if (body.h) {
+          const idx = await readJson('feed-tokens.json', {});
+          idx[token] = { h: String(body.h), slug, project };
+          await writeJson('feed-tokens.json', idx);
+        }
         res.status(200).json({ ok: true, assignments: list });
         return;
       }
       if (body.action === 'remove') {
+        const gone = list.find(a => a.id === String(body.id || ''));
         const next = list.filter(a => a.id !== String(body.id || ''));
         await writeJson(path, { assignments: next });
+        if (gone && gone.token) {
+          const idx = await readJson('feed-tokens.json', {});
+          if (idx && idx[gone.token]) { delete idx[gone.token]; await writeJson('feed-tokens.json', idx); }
+        }
         res.status(200).json({ ok: true, assignments: next });
         return;
       }
