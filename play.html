@@ -396,7 +396,17 @@
       speechSynthesis.cancel();
       var u = new SpeechSynthesisUtterance(t);
       var vs = speechSynthesis.getVoices(), v = null, i;
-      for(i = 0; i < vs.length; i++){ if(/samantha/i.test(vs[i].name)){ v = vs[i]; break; } }
+      var bs = -1e9;
+      for(i = 0; i < vs.length; i++){
+        var n = vs[i].name || "", sc = 0;
+        if(/samantha/i.test(n)) sc += 50;
+        if(/google us english/i.test(n)) sc += 40;
+        if(/enhanced|premium|neural|natural/i.test(n)) sc += 20;
+        if(/^en[-_]US/i.test(vs[i].lang || "")) sc += 15; else if(/^en/i.test(vs[i].lang || "")) sc += 5;
+        if(/zarvox|trinoids|bubbles|cellos|bells|bad news|good news|jester|superstar|wobble|boing|whisper|deranged|hysterical/i.test(n)) sc -= 100;
+        if(vs[i].default) sc += 2;
+        if(sc > bs){ bs = sc; v = vs[i]; }
+      }
       if(!v) for(i = 0; i < vs.length; i++){ if(/female|zira|aria|jenny|google us english/i.test(vs[i].name)){ v = vs[i]; break; } }
       if(!v) for(i = 0; i < vs.length; i++){ if(/^en[-_]/i.test(vs[i].lang)){ v = vs[i]; break; } }
       if(v) u.voice = v;
