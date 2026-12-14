@@ -376,8 +376,21 @@
   // ---------- Viewer controls: play/pause, full screen, compact ----------
   var pinNow = null, ppPlaying = false, playlistDirCache = [];
   function ytCmd(func){ var f = $("player"); if(f && f.contentWindow) f.contentWindow.postMessage(JSON.stringify({ event: "command", func: func, args: [] }), "*"); }
-  function pausePlayback(){ var ap = $("audioPlayer"); if(ap && ap.getAttribute("src") && !ap.paused) ap.pause(); else ytCmd("pauseVideo"); ppPlaying = false; }
-  function resumePlayback(){ var ap = $("audioPlayer"); if(ap && ap.getAttribute("src") && ap.paused) ap.play().catch(function(){}); else ytCmd("playVideo"); ppPlaying = true; }
+  var ytWantsPlay = false, ytStateKnown = false;
+  function ytListenReg(){ var f = document.getElementById("player"); if(f && f.contentWindow){ try { f.contentWindow.postMessage(JSON.stringify({ event: "listening", id: "vf", channel: "widget" }), "*"); } catch(e){} } }
+  function ytNudge(){
+    ytListenReg();
+    setTimeout(ytListenReg, 500);
+    setTimeout(function(){ ytListenReg(); if(ytWantsPlay && !ytStateKnown) ytCmd("playVideo"); }, 1500);
+  }
+  window.addEventListener("message", function(e){
+    var d = null; try { d = typeof e.data === "string" ? JSON.parse(e.data) : e.data; } catch(err){ return; }
+    if(!d) return;
+    if(d.event === "onReady"){ ytListenReg(); if(ytWantsPlay) ytCmd("playVideo"); }
+    else if(d.event === "infoDelivery" && d.info && typeof d.info.playerState === "number"){ ytStateKnown = true; ppPlaying = (d.info.playerState === 1 || d.info.playerState === 3); }
+  });
+  function pausePlayback(){ ytWantsPlay = false; var ap = $("audioPlayer"); if(ap && ap.getAttribute("src") && !ap.paused) ap.pause(); else ytCmd("pauseVideo"); ppPlaying = false; }
+  function resumePlayback(){ ytWantsPlay = true; var ap = $("audioPlayer"); if(ap && ap.getAttribute("src") && ap.paused) ap.play().catch(function(){}); else ytCmd("playVideo"); ppPlaying = true; }
   $("ppBtn").addEventListener("click", function(){ if(ppPlaying) pausePlayback(); else resumePlayback(); });
   function toggleCompact(){ var on = document.body.classList.toggle("compact"); $("compactBtn").textContent = on ? "🗗 Full view" : "🗗 Compact viewer"; if(on){ showTab("watch"); window.scrollTo(0, 0); } }
   $("compactBtn").addEventListener("click", toggleCompact);
@@ -702,7 +715,7 @@
       return;
     }
     ap.pause(); ap.removeAttribute("src"); ap.style.display = "none";
-    if(v.embed){ $("player").src = v.embed + (v.provider === "youtube" ? "?rel=0&autoplay=1&enablejsapi=1" : ""); $("nowPlaying").textContent = "Now playing: " + v.title; }
+    if(v.embed){ $("player").src = v.embed + (v.provider === "youtube" ? "?rel=0&autoplay=1&enablejsapi=1" : ""); $("nowPlaying").textContent = "Now playing: " + v.title; if(v.provider === "youtube"){ ytWantsPlay = true; ytStateKnown = false; ytNudge(); } }
     else { window.open(v.watch || v.url, "_blank", "noopener"); }
   }
   function paintThemeBtn(){ var b = $("themeBtn"); if(b) b.textContent = document.documentElement.classList.contains("light") ? "🌙 Dark mode" : "☀️ Light mode"; }
