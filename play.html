@@ -362,7 +362,7 @@
     if(!done) toggleCompactP();
   });
   // ---- Pin: voice + typed requests, Gemini brain at /api/ask ----
-  var pinPending = null, pinHistory = [], pinMuted = false, pinDir = null;
+  var pinPending = null, pinHistory = [], pinMuted = false, pinDir = null, pinDeferSay = false;
   try { pinMuted = localStorage.getItem("vf-pin-mute") === "1"; } catch(e){}
   function paintPinMuteP(){ document.getElementById("pinMute").textContent = pinMuted ? "🔇" : "🔊"; }
   function pinSpeak(t, after){
@@ -466,6 +466,8 @@
     else if(a.type === "pause") pausePlaybackP();
     else if(a.type === "resume") resumePlaybackP();
     else if(a.type === "restart"){ if(queueIdx >= 0 && queue[queueIdx]) setVideo(queue[queueIdx]); }
+    else if(a.type === "read_playlist" && a.slug){ pinReadPlaylistP(a.slug); }
+    else if(a.type === "more_like_this"){ document.getElementById("btnMore").click(); }
     else if(a.type === "loop"){ if(loopOn !== !!a.on) document.getElementById("btnLoop").click(); }
     else if(a.type === "sleep"){ applySleep(a.minutes ? String(a.minutes) : "end"); }
     else if(a.type === "shuffle_album"){
@@ -537,10 +539,26 @@
           var act = (j && j.action) || { type: "none" };
           sfx(act.type && act.type !== "none" && act.type !== "clarify" ? "chime" : "chatRecv");
           pinExecP(act);
-          pinSpeak(say, function(){ if(pinPending || pinRun) pinListen(); });
+          if(!pinDeferSay) pinSpeak(say, function(){ if(pinPending || pinRun) pinListen(); });
+          pinDeferSay = false;
         })
         .catch(function(){ pinSpeak("I couldn't reach my brain — check the connection and try me again."); });
     });
+  }
+  function pinReadPlaylistP(slug){
+    pinDeferSay = true;
+    fetch(withH("/api/playlist?slug=" + encodeURIComponent(slug) + "&full=1"))
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        var songs = (j && j.songs) || [];
+        var name = (j && j.name) || slug;
+        if(!songs.length){ pinSpeak(name + " is empty right now.", function(){ if(pinRun) pinListen(); }); return; }
+        var n = pinRun ? 3 : 5;
+        var first = songs.slice(0, n).map(function(s){ return s.title; }).join("; ");
+        var txt = name + ": " + songs.length + (songs.length === 1 ? " song. " : " songs. ") + "First up: " + first + (songs.length > n ? " — and " + (songs.length - n) + " more." : ".");
+        pinSpeak(txt, function(){ if(pinRun) pinListen(); });
+      })
+      .catch(function(){ pinSpeak("I couldn't open that playlist just now.", function(){ if(pinRun) pinListen(); }); });
   }
   document.getElementById("btnMore").addEventListener("click", function(){
     var cur = queue[queueIdx]; if(!cur) return;
