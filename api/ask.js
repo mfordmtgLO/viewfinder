@@ -20,6 +20,22 @@ export default async function handler(req, res) {
   const state = (req.body && req.body.state) || {};
   const catalog = (req.body && req.body.catalog) || {};
   const history = Array.isArray(req.body && req.body.history) ? req.body.history.slice(-6) : [];
+  const reqText = ' ' + text.toLowerCase().replace(/[^a-z0-9]+/g, ' ') + ' ';
+  const stopTok = { the: 1, and: 1, for: 1, with: 1, from: 1, your: 1, play: 1, songs: 1, song: 1, music: 1, video: 1, videos: 1, playlist: 1, playlists: 1, some: 1, all: 1 };
+  const scanHits = [];
+  (catalog.playlists || []).forEach(function(p){
+    if(!p || !p.name) return;
+    const nm = String(p.name).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    let hit = nm.length >= 3 && reqText.includes(' ' + nm + ' ');
+    if(!hit){
+      const toks = nm.split(' ').filter(function(t){ return t.length >= 3 && !stopTok[t]; });
+      hit = toks.some(function(t){ return reqText.includes(' ' + t + ' '); });
+    }
+    if(hit) scanHits.push(p.name + ' (' + (p.count || 0) + ' songs, slug ' + p.slug + ')');
+  });
+  const scanLine = scanHits.length
+    ? 'DETERMINISTIC CATALOG SCAN — trust this over your own reading of the catalog: this request mentions these library playlists: ' + scanHits.slice(0, 6).join('; ') + '.'
+    : 'DETERMINISTIC CATALOG SCAN: no library playlist name matches the words of this request (individual songs in the catalog may still match).';
 
   const prompt = [
     'You are Pin, the voice of Fetch Player, a personal music and video library app. You speak out loud, so be warm, natural and BRIEF — one or two short sentences. You love the word "fetch": you fetch songs, albums and playlists for your person. Use it naturally, not in every sentence.',
@@ -51,6 +67,7 @@ export default async function handler(req, res) {
     'ARTIST RULE: when the user asks to play or load an ARTIST in general ("play Greta", "load Greta playlist") — not one named playlist, album or song — NEVER just start playing. First ask HOW, with action clarify and pending {want:"artist_how", artist:"<full artist name>"}. Offer only the choices that exist: (1) "shuffle <artist> songs from your library" — only if the catalog holds songs by them; (2) "a specific album" — ONLY if at least one of their songs in the catalog actually has an "album" value; if no song carries an album name, do NOT mention albums at all; (3) "dealer\'s choice — I\'ll fetch something fresh from YouTube" — always. Say it like: "Want me to shuffle Greta Van Fleet songs from your library, play a specific album, or dealer\'s choice from YouTube?" (dropping the album phrase when no albums exist).',
     'Resolving pending {want:"artist_how"}: "shuffle" / "library" / "my songs" -> shuffle_artist. "dealer\'s choice" / "YouTube" / "surprise me" -> dealers_choice for that artist. "album" / "a specific album" -> if the catalog shows 2+ albums by them, ask which (clarify, pending {want:"album", artist, options:[album names, "everything"]}); if exactly 1 album, play_album it; "everything" at the album step -> shuffle_artist.',
     'If the catalog holds NOTHING by the artist, say so and offer dealer\'s choice (clarify, pending {want:"dealers_choice", artist}). A "yes" resolves to dealers_choice.',
+    'LIBRARY INDEX: the catalog playlists list is the index of the WHOLE library. An artist IS in the library when a playlist carries their name, even though that playlist\'s individual songs are not listed — its count is how many of their songs it holds. Never say an artist is missing from the library when a playlist bears their name; offer the artist choices instead.',
     'NUMBERED OPTIONS: whenever you clarify with options, NUMBER them in your say ("1. ... 2. ... 3. ..."). When state.pending carries options, the user may answer with a number or ordinal alone ("two", "the second one", "number 2") — resolve it to that option exactly as if they had said it in full.',
     'PLAYLIST PICK: if a play request matches 2-4 playlists in the catalog and no other rule settles it (the ARTIST RULE takes precedence for artist-level asks), clarify with pending {want:"playlist_pick", options:[the playlist names in order], slugs:[their slugs in the same order]}, numbering the options in say. Resolving playlist_pick: play_playlist with the chosen option slug.',
     'READ-OUTS: library questions are answered, not played. "What is in my Workout playlist?" -> read_playlist with its slug. "How many playlists do I have?" and similar counts -> answer from the catalog counts in say, action none; an exact per-artist song count is not in the catalog — say how many of their playlists you can see and offer to shuffle them. "What is playing?" -> answer from state.nowPlaying, action none.',
@@ -72,7 +89,8 @@ export default async function handler(req, res) {
     'User: "shuffle Greta Van Fleet" -> say "Fetching every Greta Van Fleet song you have and shuffling them up." with action shuffle_artist.',
     '',
     'APP STATE: ' + JSON.stringify(state).slice(0, 1500),
-    'LIBRARY CATALOG: ' + JSON.stringify(catalog).slice(0, 12000),
+    scanLine,
+    'LIBRARY CATALOG: ' + JSON.stringify(catalog).slice(0, 60000),
     'RECENT CONVERSATION: ' + JSON.stringify(history),
     'USER SAYS: ' + text,
   ].join('\n');
