@@ -67,7 +67,7 @@ async function mint(key, authToken) {
     const r = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({ authToken: authToken }),
+      body: JSON.stringify(authToken),
     });
     const raw = await r.text();
     let j = {}; try { j = JSON.parse(raw); } catch (e) {}
