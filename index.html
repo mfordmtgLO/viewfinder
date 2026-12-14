@@ -535,6 +535,9 @@
     else if(a.type === "resume"){ resumePlayback(); }
     else if(a.type === "restart"){ if(pinNow) play(pinNow); }
     else if(a.type === "sleep"){ pinSleepHome(a.minutes); }
+    else if(a.type === "shuffle_all"){ location.href = "/play.html?dj=all" + hh; }
+    else if(a.type === "queue_build" && a.segments && a.segments.length){ location.href = "/play.html?dj=" + encodeURIComponent(JSON.stringify(a.segments)) + hh; }
+    else if(a.type === "mood_mix" && a.vibe){ $("mixQ").value = a.vibe; showTab("find"); $("mixBtn").click(); }
     else if(a.type === "read_playlist" && a.slug){ pinReadPlaylist(a.slug); }
     else if(a.type === "more_like_this"){ if(pinNow){ setKind("song"); $("q").value = artistOfSong(pinNow) || pinNow.title; showTab("find"); $("searchBtn").click(); } }
   }
@@ -1180,6 +1183,11 @@
           importChannelPlaylists(ent).then(function(r){ pinSpeak("Fetched " + r.ok + " of " + r.total + " playlists from " + (j.channel.title || "that channel") + " into your library."); refreshPlaylists(); });
         });
       } else openChannel();
+    }
+    if(qp.get("mix")){
+      $("mixQ").value = qp.get("mix");
+      showTab("find");
+      $("mixBtn").click();
     }
   } catch(e){}
   var plChecked = new Set();
