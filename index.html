@@ -267,6 +267,16 @@
       <input id="plImportUrl" type="url" placeholder="Paste a YouTube playlist link (…list=…) — or several links at once, separated by spaces" aria-label="YouTube playlist link">
       <button id="plImport" class="gold" type="button">Import playlist</button>
     </div>
+    <div id="ytSyncBox" class="srow" style="display:block">
+      <div><b>🔄 YouTube Sync</b> <span id="ytSyncStatus" class="small">Checking…</span></div>
+      <p class="small" style="margin:4px 0 0">Sync makes YouTube the source of truth for your own playlists below: adds, deletes, renames, and song order mirror your account. Playlists you saved from other channels can't sync — YouTube doesn't offer them to any app — so those stay imported by link.</p>
+      <div class="b" style="margin-top:6px">
+        <button id="ytSignIn" type="button" style="display:none">Sign in with Google</button>
+        <button id="ytSyncNow" type="button" style="display:none">↻ Sync now</button>
+        <button id="ytDisconnect" type="button" style="display:none">Disconnect</button>
+      </div>
+      <p class="small" id="ytSyncMsg" style="margin:4px 0 0"></p>
+    </div>
     <div id="plListYt" style="margin-top:8px"></div>
     <h3 class="plGroupHead">🎵 Your playlists</h3>
     <div id="plList" style="margin-top:6px"></div>
@@ -1471,6 +1481,7 @@
   function noteFreshPl(e){ if(e && e.slug) freshPl[e.slug] = { slug: e.slug, name: e.name || e.slug, count: e.count || 0, source: e.source, deleted: !!e.deleted, at: Date.now() }; }
   function isYtPlaylist(p){ return p.source === "youtube" || String(p.slug || "").indexOf("yt-") === 0; }
   function plRow(p){
+        var ytRow = isYtPlaylist(p);
         var row = document.createElement("div"); row.className = "srow";
         var chk = document.createElement("input"); chk.type = "checkbox"; chk.className = "plChk"; chk.checked = plChecked.has(p.slug); chk.setAttribute("aria-label", "Select playlist to share");
         chk.addEventListener("change", function(){ if(chk.checked) plChecked.add(p.slug); else plChecked.delete(p.slug); paintPlShare(); });
@@ -1487,13 +1498,13 @@
         });
         btn("Edit", function(){ $("plSlug").value = p.slug; $("plName").value = p.name; plSlugTouched = true; plEndpoints(); });
         btn("▶ Player", function(){ window.open(playUrl("playlist=" + encodeURIComponent(p.slug)) || ("/play/playlist/" + encodeURIComponent(p.slug)), "_blank", "noopener"); });
-        btn("Rename", function(){
+        if(!ytRow) btn("Rename", function(){
           var nn = window.prompt("New name for this playlist:", p.name);
           if(nn === null || !nn.trim()) return;
           fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: p.slug, action: "rename", name: nn.trim(), h: HH.code || undefined }) })
             .then(function(){ refreshPlaylists(); });
         });
-        btn("Delete", function(){
+        if(!ytRow) btn("Delete", function(){
           if(!window.confirm("Delete the playlist “" + p.name + "” and all its songs?")) return;
           fetch("/api/playlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: p.slug, action: "delete", h: HH.code || undefined }) })
             .then(function(){ noteFreshPl({ slug: p.slug, deleted: true }); sfx("soft"); $("plMsg").textContent = "Deleted “" + p.name + "” ✓."; refreshPlaylists(); });
@@ -1517,19 +1528,24 @@
     }).catch(function(){ if(box.isConnected) box.textContent = "Those songs could not be loaded — check your connection."; });
   }
   function renderPlSongs(box, p, st){
+    var ytRow = isYtPlaylist(p);
     box.innerHTML = "";
     var head = document.createElement("div"); head.className = "plSongsHead";
-    head.textContent = st.songs.length + " songs — press and hold the ≡ handle, then drag to change the order. Tap a title to play it.";
+    head.textContent = ytRow
+      ? st.songs.length + " songs — mirrored from YouTube. Change the order on YouTube and Sync will match it here. Tap a title to play it."
+      : st.songs.length + " songs — press and hold the ≡ handle, then drag to change the order. Tap a title to play it.";
     box.appendChild(head);
     st.songs.forEach(function(s){
       var r = document.createElement("div"); r.className = "plSong"; r._song = s;
-      var hd = document.createElement("span"); hd.className = "plHandle"; hd.textContent = "≡"; hd.setAttribute("aria-label", "Press and hold, then drag to reorder");
+      var hd = null;
+      if(!ytRow){ hd = document.createElement("span"); hd.className = "plHandle"; hd.textContent = "≡"; hd.setAttribute("aria-label", "Press and hold, then drag to reorder"); }
       var n = document.createElement("span"); n.className = "n"; n.textContent = (st.songs.indexOf(s) + 1) + ".";
       var tt = document.createElement("span"); tt.className = "tt"; tt.textContent = s.title || "Untitled";
       tt.addEventListener("click", function(){ var idx = st.songs.indexOf(s); location.href = "/play.html?playlist=" + encodeURIComponent(p.slug) + "&at=" + idx + (HH.code ? "&h=" + encodeURIComponent(HH.code) : ""); });
-      r.appendChild(hd); r.appendChild(n); r.appendChild(tt);
+      if(hd) r.appendChild(hd);
+      r.appendChild(n); r.appendChild(tt);
       box.appendChild(r);
-      attachPlDrag(hd, r, box, p, st);
+      if(hd) attachPlDrag(hd, r, box, p, st);
     });
   }
   function savePlOrder(p, st){
@@ -1580,6 +1596,46 @@
       handle.addEventListener("pointercancel", onUp);
     });
   }
+  var ytSyncState = {};
+  function ytSyncStatus(){
+    fetch("/api/yt-auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "status", h: HH.code || undefined }) })
+      .then(function(r){ return r.json(); }).then(function(j){
+        ytSyncState = j || {};
+        var st = $("ytSyncStatus"); if(!st) return;
+        if(j && j.connected){
+          st.textContent = "— connected to " + (j.channelTitle || "your channel") + (j.lastSyncAt ? (" · last synced " + new Date(j.lastSyncAt).toLocaleString()) : " · not synced yet");
+          $("ytSignIn").style.display = "none"; $("ytSyncNow").style.display = ""; $("ytDisconnect").style.display = "";
+          var stale = !j.lastSyncAt || (Date.now() - new Date(j.lastSyncAt).getTime() > 6 * 3600 * 1000);
+          if(stale && !sessionStorage.getItem("vf-ytauto")){ sessionStorage.setItem("vf-ytauto", "1"); ytSyncRun(); }
+        } else {
+          st.textContent = (j && j.configured === false) ? "— setup not finished (the server is missing its Google client settings)" : "— not connected";
+          $("ytSignIn").style.display = ""; $("ytSyncNow").style.display = "none"; $("ytDisconnect").style.display = "none";
+        }
+      }).catch(function(){});
+  }
+  function ytSyncRun(){
+    var m = $("ytSyncMsg"); if(m) m.textContent = "Syncing with YouTube — a big library can take a minute…";
+    fetch("/api/yt-sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ h: HH.code || undefined }) })
+      .then(function(r){ return r.json(); }).then(function(j){
+        if(j && j.ok){ if(m) m.textContent = "Synced ✓ — " + j.playlists + " playlists (" + j.added + " new, " + j.updated + " updated, " + j.removed + " removed), " + j.songs + " songs, exactly as on YouTube."; sfx("success"); refreshPlaylists(); }
+        else if(j && j.error === "auth_expired"){ if(m) m.textContent = "Your Google sign-in has expired — Google expires test-mode sign-ins about weekly. Tap Sign in with Google to reconnect."; ytSyncStatus(); }
+        else if(j && j.error === "not_connected"){ if(m) m.textContent = "Not connected yet — sign in with Google first."; }
+        else if(j && j.error === "not_configured"){ if(m) m.textContent = "Server setup isn't finished — the Google client settings are missing."; }
+        else if(m) m.textContent = "Sync hit a snag" + (j && j.diag ? " (" + j.diag + ")" : "") + " — try again.";
+      }).catch(function(){ if(m) m.textContent = "Sync could not reach the server — check your connection."; });
+  }
+  $("ytSignIn").addEventListener("click", function(){ location.href = "/api/yt-auth?h=" + encodeURIComponent(HH.code || ""); });
+  $("ytSyncNow").addEventListener("click", function(){ sessionStorage.setItem("vf-ytauto", "1"); ytSyncRun(); });
+  $("ytDisconnect").addEventListener("click", function(){
+    if(!window.confirm("Disconnect YouTube Sync? Your playlists stay exactly as they are; syncing just stops.")) return;
+    fetch("/api/yt-auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "disconnect", h: HH.code || undefined }) })
+      .then(function(){ $("ytSyncMsg").textContent = "Disconnected ✓"; ytSyncStatus(); });
+  });
+  try {
+    var qpYt = new URLSearchParams(location.search);
+    if(qpYt.get("ytconnected") === "1"){ setTimeout(function(){ var m = $("ytSyncMsg"); if(m) m.textContent = "Connected ✓ — running your first sync…"; ytSyncRun(); }, 700); history.replaceState(null, "", location.pathname + (HH.code ? "?h=" + HH.code : "")); }
+    else if(qpYt.get("ytconnected") === "err"){ setTimeout(function(){ var m = $("ytSyncMsg"); if(m) m.textContent = "That sign-in didn't finish — tap Sign in with Google to try again."; }, 700); history.replaceState(null, "", location.pathname + (HH.code ? "?h=" + HH.code : "")); }
+  } catch(e){}
   var whAssignments = [];
   function whFeedUrl(a){ if(a && a.token) return location.origin + "/api/feed?t=" + a.token; return location.origin + "/api/playlist/" + encodeURIComponent(a.slug) + (HH.code ? ("?h=" + HH.code) : ""); }
   function whFillPlaylists(list){
@@ -1695,7 +1751,7 @@
       if(!mine.length) box.innerHTML += "<p class=\"small\">Nothing here yet — playlists you build yourself (mixes, CSV imports, favorites) live in this group.</p>";
       mine.forEach(function(p){ box.appendChild(plRow(p)); });
       paintPlShare();
-      whFillPlaylists(list); whLoad();
+      whFillPlaylists(list); whLoad(); ytSyncStatus();
     }).catch(function(){});
   }
   refreshPlaylists();
