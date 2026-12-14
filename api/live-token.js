@@ -1,0 +1,101 @@
+// Gemini Live — ephemeral token minter for the Live Pin test toggle.
+// Mike picked the preset voice "Callirrhoe" at the audition. This
+// endpoint builds Pin's full Live session setup server-side (persona,
+// rules, library catalog, function tools), locks it into a short-lived
+// ephemeral token, and hands the browser just the token — the Gemini
+// API key never leaves the server. If the locked mint is refused, it
+// falls back to a plain token and the client sends the setup itself.
+// POST { catalog, state } -> { token, locked, voice }
+const VOICE = 'Callirrhoe';
+const MODELS = ['gemini-4-live', 'gemini-3.8-live'];
+
+function liveSetup(catalog, state) {
+  const fn = function(name, description, props, required) {
+    const p = { type: 'OBJECT', properties: props || {} };
+    if (required && required.length) p.required = required;
+    return { name: name, description: description, parameters: p };
+  };
+  const S = { type: 'STRING' };
+  return {
+    generationConfig: {
+      responseModalities: ['AUDIO'],
+      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICE } } },
+    },
+    systemInstruction: { parts: [{ text: [
+      'You are Pin, the voice of Fetch Player, a personal music library app, talking live with Mike. Be warm, natural and BRIEF — one or two short sentences. You love the word "fetch": you fetch songs, albums and playlists for him.',
+      'You can control his library ONLY by calling the provided functions — never just say you will play something; call the function. Only name artists, albums, songs and playlists that appear in the catalog below. If something is not in the catalog, say you could not find it in his library and offer dealer\'s choice (fetch something fresh) or a search.',
+      'ARTIST RULE: a general artist ask ("play Greta") — do not play immediately. Ask how: shuffle their songs from the library, a specific album (only if the catalog shows album names for them), or dealer\'s choice from YouTube.',
+      'ORDINALS: "the fifth studio album" and similar resolve against the artist playing now (APP STATE) using real discography knowledge, studio albums in release order; name the album, then call play_album if the catalog holds it (songs with that album value, or a playlist named for it), otherwise say it is not in the library and offer to fetch it with search.',
+      'APP STATE: ' + JSON.stringify(state || {}),
+      'LIBRARY CATALOG: ' + JSON.stringify(catalog || {}).slice(0, 45000),
+    ].join('\n') }] },
+    tools: [{ functionDeclarations: [
+      fn('play_playlist', 'Load and play a playlist from the library by its slug.', { slug: S }, ['slug']),
+      fn('play_album', 'Play one album: its songs in order.', { album: S, artist: S }, ['album']),
+      fn('shuffle_album', 'Shuffle the songs of one album.', { album: S }, ['album']),
+      fn('shuffle_artist', 'Shuffle every song by an artist across all their playlists.', { artist: S }, ['artist']),
+      fn('play_song', 'Play one specific song by title.', { title: S }, ['title']),
+      fn('read_playlist', 'Read out what is in a playlist (the user asked what is in it, not to play it).', { slug: S }, ['slug']),
+      fn('search', 'Fetch NEW music that is not in the library and show results to browse.', { q: S }, ['q']),
+      fn('dealers_choice', 'Fetch something fresh from YouTube for an artist and play it right away.', { artist: S }, ['artist']),
+      fn('more_like_this', 'More songs like the one playing now.', {}),
+      fn('shuffle_all', 'Shuffle the entire library.', {}),
+      fn('shuffle_queue', 'Shuffle the songs still to come in the current queue.', {}),
+      fn('queue_build', 'Build a queue in order from parts: playlist slugs and artist names in the order said.', { segments: { type: 'ARRAY', items: { type: 'OBJECT', properties: { slug: S, artist: S } } } }, ['segments']),
+      fn('next', 'Skip to the next song.', {}),
+      fn('prev', 'Go back to the previous song.', {}),
+      fn('pause', 'Pause playback.', {}),
+      fn('resume', 'Resume playback.', {}),
+      fn('restart', 'Restart the current song.', {}),
+      fn('loop', 'Turn looping on or off.', { on: { type: 'BOOLEAN' } }, ['on']),
+      fn('sleep', 'Set a sleep timer in minutes.', { minutes: { type: 'NUMBER' } }, ['minutes']),
+    ] }],
+    inputAudioTranscription: {},
+    outputAudioTranscription: {},
+  };
+}
+
+async function mint(key, authToken) {
+  const r = await fetch('https://generativelanguage.googleapis.com/v1alpha/authTokens', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+    body: JSON.stringify({ authToken: authToken }),
+  });
+  const j = await r.json().catch(function(){ return {}; });
+  if (!r.ok) return { err: (j.error && j.error.message) || ('HTTP ' + r.status) };
+  const name = j.name || (j.authToken && j.authToken.name) || '';
+  if (!name) return { err: 'Token service answered without a token name.' };
+  return { token: name };
+}
+
+export default async function handler(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') { res.status(204).end(); return; }
+  if (req.method !== 'POST') { res.status(405).json({ error: 'POST only' }); return; }
+
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) { res.status(200).json({ error: 'My Gemini key is not set on this deployment yet.' }); return; }
+  const catalog = (req.body && req.body.catalog) || {};
+  const state = (req.body && req.body.state) || {};
+  const now = Date.now();
+  const base = {
+    uses: 3,
+    expireTime: new Date(now + 30 * 60 * 1000).toISOString(),
+    newSessionExpireTime: new Date(now + 2 * 60 * 1000).toISOString(),
+  };
+
+  let lastErr = '';
+  for (const model of MODELS) {
+    const setup = liveSetup(catalog, state);
+    setup.model = 'models/' + model;
+    const locked = await mint(key, Object.assign({}, base, { bidiGenerateContentSetup: setup }));
+    if (locked.token) { res.status(200).json({ token: locked.token, locked: true, voice: VOICE, model: model }); return; }
+    lastErr = locked.err || lastErr;
+    const plain = await mint(key, Object.assign({}, base));
+    if (plain.token) { res.status(200).json({ token: plain.token, locked: false, voice: VOICE, model: model, setup: setup, note: 'Locked mint refused (' + lastErr + '); client sends the setup itself.' }); return; }
+    lastErr = plain.err || lastErr;
+  }
+  res.status(200).json({ error: 'Could not mint a Live token: ' + lastErr });
+}
