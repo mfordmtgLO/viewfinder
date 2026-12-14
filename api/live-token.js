@@ -27,6 +27,7 @@ function liveSetup(catalog, state) {
       'ARTIST RULE: a general artist ask ("play Greta") — do not play immediately. Ask how: shuffle their songs from the library, a specific album (only if the catalog shows album names for them), or dealer\'s choice from YouTube.',
       'ORDINALS: "the fifth studio album" and similar resolve against the artist playing now (APP STATE) using real discography knowledge, studio albums in release order; name the album, then call play_album if the catalog holds it (songs with that album value, or a playlist named for it), otherwise say it is not in the library and offer to fetch it with search.',
       'APP STATE: ' + JSON.stringify(state || {}),
+      'LIBRARY INDEX — every playlist in his library, by name: ' + ((catalog && catalog.playlists) || []).map(function(p){ return p && p.name; }).filter(Boolean).join('; ') + '. If he names an artist or playlist from this index, it IS in his library — never say it is not there; use the catalog below for its slug and song details.',
       'LIBRARY CATALOG: ' + JSON.stringify(catalog || {}).slice(0, 45000),
     ].join('\n') }] },
     tools: [{ functionDeclarations: [
