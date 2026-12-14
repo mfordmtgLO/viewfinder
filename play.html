@@ -522,7 +522,13 @@
         liveSpeakSaved = pinSpeak;
         pinSpeak = function(t, after){ $("pinSay").textContent = "Pin: " + t; if(after) setTimeout(after, 300); };
         ws.onopen = function(){ liveSay("Setting up…"); if(j.setup){ try { ws.send(JSON.stringify({ setup: j.setup })); } catch(e){} } setTimeout(function(){ if(liveOn && !liveCtx) liveSay("Setup is taking long — if this sticks, tap Stop and try again."); }, 15000); };
-        ws.onmessage = function(ev){ var msg; try { msg = JSON.parse(ev.data); } catch(e){ return; } liveHandle(msg); };
+        ws.binaryType = "arraybuffer";
+        ws.onmessage = function(ev){
+          var handle = function(text){ var msg; try { msg = JSON.parse(text); } catch(e){ return; } liveHandle(msg); };
+          if(typeof ev.data === "string") handle(ev.data);
+          else if(ev.data instanceof ArrayBuffer) handle(new TextDecoder().decode(ev.data));
+          else if(ev.data && ev.data.text) ev.data.text().then(handle);
+        };
         ws.onerror = function(){ liveSay("Live connection hiccup — tap Stop and try again."); };
         ws.onclose = function(){ if(liveOn){ liveSay("Live Pin disconnected."); liveStop(true); } };
         liveArmIdle();
