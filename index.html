@@ -292,7 +292,7 @@
 
   <section class="card" id="feedCard" data-tab="playlists">
     <h2>🔗 Feeds</h2>
-    <p class="small" style="margin-top:0">Point any playlist at a project — Power Card, the Forge, one of Kailand's sites, any website or dashboard you build. The project reads the playlist from its <b>feed address</b> below. Assigning never changes the playlist; it just writes the pairing down here so you can always find it, copy it, share it, or remove it.</p>
+    <p class="small" style="margin-top:0">Point any playlist at a project — Power Card, the Forge, one of Kailand's sites, any website or dashboard you build. The project reads the playlist from its <b>feed address</b> below — a read-only link created just for that pairing, carrying the full playlist every time. Assigning never changes the playlist, and removing an assignment here switches its link off for good.</p>
     <div class="row"><input id="whProject" type="text" placeholder="Project name — e.g. Power Card Forge" aria-label="Project name" style="flex:1"></div>
     <div class="row"><input id="whUrl" type="url" placeholder="Project website — e.g. https://power-card-forge.vercel.app" aria-label="Project website" style="flex:1"></div>
     <div class="row"><select id="whPlaylist" aria-label="Playlist to assign" style="flex:1"></select></div>
@@ -1581,7 +1581,7 @@
     });
   }
   var whAssignments = [];
-  function whFeedUrl(slug){ return location.origin + "/api/playlist/" + encodeURIComponent(slug) + (HH.code ? ("?h=" + HH.code) : ""); }
+  function whFeedUrl(a){ if(a && a.token) return location.origin + "/api/feed?t=" + a.token; return location.origin + "/api/playlist/" + encodeURIComponent(a.slug) + (HH.code ? ("?h=" + HH.code) : ""); }
   function whFillPlaylists(list){
     var sel = $("whPlaylist"); if(!sel) return;
     var cur = sel.value;
@@ -1614,10 +1614,10 @@
       items.forEach(function(a){
         var row = document.createElement("div"); row.className = "whRow";
         var t = document.createElement("div"); t.textContent = (a.name || a.slug) + " · handle: " + a.slug; row.appendChild(t);
-        var feed = document.createElement("div"); feed.className = "whFeed"; feed.textContent = whFeedUrl(a.slug); row.appendChild(feed);
+        var feed = document.createElement("div"); feed.className = "whFeed"; feed.textContent = whFeedUrl(a); row.appendChild(feed);
         var b = document.createElement("div"); b.className = "b";
         function btn(label, fn){ var x = document.createElement("button"); x.type = "button"; x.textContent = label; x.addEventListener("click", fn); b.appendChild(x); }
-        btn("📋 Copy feed address", function(){ whCopy(whFeedUrl(a.slug), this); });
+        btn("📋 Copy feed address", function(){ whCopy(whFeedUrl(a), this); });
         btn("↗ Share", function(){ whShare(a); });
         btn("🗑 Remove", function(){
           if(!window.confirm("Remove the assignment of \u201C" + (a.name || a.slug) + "\u201D to " + a.project + "? The playlist itself is not deleted.")) return;
@@ -1635,7 +1635,7 @@
     else window.prompt("Copy this feed address:", text);
   }
   function whShare(a){
-    var feed = whFeedUrl(a.slug);
+    var feed = whFeedUrl(a);
     if(navigator.share) navigator.share({ title: "Playlist feed — " + (a.name || a.slug), text: "Playlist feed for " + a.project + " (" + (a.name || a.slug) + "):", url: feed }).catch(function(){});
     else whCopy(feed, null);
   }
