@@ -54,7 +54,12 @@ export default async function handler(req, res) {
       for (const e of entries) {
         const t = String((e && e.t) || '');
         const part = t.indexOf(' - ') > 0 ? t.slice(t.indexOf(' - ') + 3) : t;
-        if ((part.length >= 4 && reqText.includes(wrapQ(part))) || (t.length >= 4 && reqText.includes(wrapQ(t)))) hits.push(e);
+        let hitSong = (part.length >= 4 && reqText.includes(wrapQ(part))) || (t.length >= 4 && reqText.includes(wrapQ(t)));
+        if (!hitSong) {
+          const segs = t.split(/[\/,]|\s-\s/).map(function(x){ return x.replace(/\([^)]*\)/g, ' ').replace(/\[[^\]]*\]/g, ' ').trim(); }).filter(function(x){ return x.length >= 4; });
+          hitSong = segs.some(function(x){ return reqText.includes(wrapQ(x)); });
+        }
+        if (hitSong) hits.push(e);
         if (hits.length >= 6) break;
       }
       const albMap = {};
