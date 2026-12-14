@@ -1,8 +1,8 @@
 // Viewfinder service worker: app shell cache-first (so the PWA opens
 // instantly and works on a flaky connection), API always network —
 // stables and playlists must never be served stale.
-const CACHE = 'viewfinder-v45';
-const SHELL = ['/', '/index.html', '/play.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/tree-logo.png', '/tree-logo-full.jpg'];
+const CACHE = 'viewfinder-v46';
+const SHELL = ['/', '/index.html', '/play.html', '/audition.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/tree-logo.png', '/tree-logo-full.jpg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
