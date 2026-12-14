@@ -18,8 +18,9 @@
   .playerWrap{position:relative;padding-top:56.25%;background:#000}
   .playerWrap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
   .playerWrap.compact{padding-top:56.25%}
+  .playerWrap.coverhide{padding-top:2px}
   .coverBox{display:none;text-align:center;padding:18px 0 4px}
-  .coverBox img{width:240px;height:240px;object-fit:cover;border-radius:12px}
+  .coverBox img{width:100%;height:auto;aspect-ratio:1/1;object-fit:cover;border-radius:12px}
   .coverBox.on{display:block}
   #audioPlayer{width:100%;display:none}
   #plControls{display:none;padding:10px 12px 0;gap:8px;flex-wrap:wrap;align-items:center}
@@ -287,7 +288,7 @@
     var cb = document.getElementById("coverBox");
     cb.className = "coverBox" + (isSong && (v.cover || v.thumb) ? " on" : "");
     if(isSong && (v.cover || v.thumb)) document.getElementById("coverImg").src = v.cover || v.thumb;
-    document.getElementById("playerWrap").className = "playerWrap" + (isSong ? " compact" : "");
+    document.getElementById("playerWrap").className = "playerWrap" + (isSong && (v.cover || v.thumb) ? " coverhide" : "");
     var ap = document.getElementById("audioPlayer");
     if(v.provider === "audio"){
       document.getElementById("player").src = ""; currentEmbed = "";
@@ -368,6 +369,7 @@
   document.getElementById("compactBtn").addEventListener("click", toggleCompactP);
   document.getElementById("fsBtn").addEventListener("click", function(){
     var el = document.getElementById("playerWrap"), done = false;
+    if(el.className.indexOf("coverhide") >= 0) el = document.getElementById("coverBox");
     try {
       if(el.requestFullscreen){ el.requestFullscreen().catch(function(){ toggleCompactP(); }); done = true; }
       else if(el.webkitRequestFullscreen){ el.webkitRequestFullscreen(); done = true; }
