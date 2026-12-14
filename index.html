@@ -1508,7 +1508,7 @@
     }
     try {
       var saved = JSON.parse(localStorage.getItem("vf-household") || "null");
-      if(saved && saved.code){ HH.code = saved.code; HH.people = saved.people || []; $("hdrWelcome").textContent = HH.people.length ? ("Welcome, " + HH.people.join(" & ")) : ""; $("hhCode").textContent = saved.code; $("hhBar").style.display = "block"; seedFavs(); return; }
+      if(saved && saved.code){ HH.code = saved.code; HH.people = saved.people || []; $("hdrWelcome").textContent = HH.people.length ? ("Welcome, " + HH.people.join(" & ")) : ""; $("hhCode").textContent = saved.code; $("hhBar").style.display = "block"; endpoints(); plEndpoints(); loadStable(); refreshPlaylists(); loadInbox(); seedFavs(); return; }
     } catch(e){}
     $("setupCard").style.display = "block";
   }
