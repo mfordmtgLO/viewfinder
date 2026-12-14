@@ -51,9 +51,10 @@
   .rail.table{display:block;overflow-x:visible}
   .srow .b button{padding:6px 9px;font-size:12.5px}
   .coverBox{display:none;text-align:center;padding:6px 0 2px}
-  .coverBox img{width:220px;height:220px;object-fit:cover;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+  .coverBox img{width:100%;height:auto;aspect-ratio:1/1;object-fit:cover;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.5)}
   .coverBox.on{display:block}
   .playerWrap.compact{padding-top:90px}
+  .playerWrap.coverhide{padding-top:2px}
   #audioPlayer{width:100%;margin-top:8px;display:none}
   .modeBtn.on{background:#c9a227;border-color:#c9a227;color:#17181d;font-weight:600}
   .small{color:#a7a294;font-size:13px;line-height:1.5}
@@ -705,7 +706,7 @@
     var isSong = v.kind === "song";
     $("coverBox").className = "coverBox" + (isSong && (v.cover || v.thumb) ? " on" : "");
     if(isSong && (v.cover || v.thumb)) $("coverImg").src = v.cover || v.thumb;
-    $("playerWrap").className = "playerWrap" + (isSong ? " compact" : "");
+    $("playerWrap").className = "playerWrap" + (isSong && (v.cover || v.thumb) ? " coverhide" : "");
     var viewTarget = (isSong && (v.cover || v.thumb)) ? $("coverBox") : $("playerWrap");
     showTab("watch"); try { viewTarget.scrollIntoView({ behavior: "smooth", block: "start" }); } catch(e){ window.scrollTo(0, 0); }
     var ap = $("audioPlayer");
