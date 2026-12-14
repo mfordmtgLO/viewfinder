@@ -1,0 +1,51 @@
+import { readJson, writeJson } from './_blob.js';
+import { nsPrefix, householdFromReq } from './_households.js';
+
+// Playlist -> project assignments ("Webhooks" registry).
+// GET  /api/assign?h=<code>                       -> { assignments: [...] }
+// POST { action:"add", project, url, slug, name } -> { ok, assignments } (dupe-safe)
+// POST { action:"remove", id }                    -> { ok, assignments }
+// An assignment is only a written-down pairing: the project reads the
+// playlist from its feed address; nothing is pushed anywhere.
+export default async function handler(req, res) {
+  try {
+    const h = householdFromReq(req);
+    if (!h) { res.status(400).json({ error: 'household required' }); return; }
+    const path = nsPrefix(h) + 'assignments.json';
+    if (req.method === 'GET') {
+      const doc = await readJson(path, { assignments: [] });
+      res.status(200).json({ assignments: Array.isArray(doc.assignments) ? doc.assignments : [] });
+      return;
+    }
+    if (req.method === 'POST') {
+      const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+      const doc = await readJson(path, { assignments: [] });
+      const list = Array.isArray(doc.assignments) ? doc.assignments : [];
+      if (body.action === 'add') {
+        const project = String(body.project || '').trim().slice(0, 80);
+        let url = String(body.url || '').trim().slice(0, 300);
+        const slug = String(body.slug || '').trim();
+        const name = String(body.name || '').trim().slice(0, 120);
+        if (!project || !slug) { res.status(400).json({ error: 'project and playlist required' }); return; }
+        if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
+        const dupe = list.find(a => a.slug === slug && String(a.project).toLowerCase() === project.toLowerCase());
+        if (dupe) { res.status(200).json({ ok: true, dupe: true, assignments: list }); return; }
+        list.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), project, url, slug, name, created: new Date().toISOString() });
+        await writeJson(path, { assignments: list });
+        res.status(200).json({ ok: true, assignments: list });
+        return;
+      }
+      if (body.action === 'remove') {
+        const next = list.filter(a => a.id !== String(body.id || ''));
+        await writeJson(path, { assignments: next });
+        res.status(200).json({ ok: true, assignments: next });
+        return;
+      }
+      res.status(400).json({ error: 'unknown action' });
+      return;
+    }
+    res.status(405).json({ error: 'method not allowed' });
+  } catch (e) {
+    res.status(500).json({ error: 'assign failed' });
+  }
+}
