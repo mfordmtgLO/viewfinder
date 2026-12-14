@@ -226,9 +226,9 @@
   var onSongChange = null;
   function paintNav(){
     var nb = document.getElementById("navBar");
-    var show = queue.length >= 1 && queueIdx >= 0;
+    var show = queue.length >= 1;
     nb.style.display = show ? "flex" : "none";
-    if(show) document.getElementById("navPos").textContent = (queueIdx + 1) + " of " + queue.length;
+    if(show) document.getElementById("navPos").textContent = queueIdx >= 0 ? ((queueIdx + 1) + " of " + queue.length) : (queue.length + (queue.length === 1 ? " song" : " songs") + " — press Play");
     var lb = document.getElementById("btnLoop");
     lb.textContent = loopOn ? "🔁 Loop: On" : "🔁 Loop: Off";
     lb.className = loopOn ? "on" : "";
@@ -374,7 +374,7 @@
   });
   function pausePlaybackP(){ ytWantsPlay = false; var ap = document.getElementById("audioPlayer"); if(ap && ap.getAttribute("src") && !ap.paused) ap.pause(); else ytCmdP("pauseVideo"); ppPlaying = false; }
   function resumePlaybackP(){ ytWantsPlay = true; var ap = document.getElementById("audioPlayer"); if(ap && ap.getAttribute("src") && ap.paused) ap.play().catch(function(){}); else ytCmdP("playVideo"); ppPlaying = true; }
-  document.getElementById("btnPP").addEventListener("click", function(){ sfx("pop"); if(ppPlaying) pausePlaybackP(); else resumePlaybackP(); });
+  document.getElementById("btnPP").addEventListener("click", function(){ sfx("pop"); if(queueIdx < 0 && queue.length){ queueIdx = 0; setVideo(queue[0]); scrollToViewer(); return; } if(ppPlaying) pausePlaybackP(); else resumePlaybackP(); });
   function toggleCompactP(){ var on = document.body.classList.toggle("compact"); document.getElementById("compactBtn").textContent = on ? "🗗 Full view" : "🗗 Compact"; if(on) window.scrollTo(0, 0); }
   document.getElementById("compactBtn").addEventListener("click", toggleCompactP);
   document.getElementById("fsBtn").addEventListener("click", function(){
@@ -916,6 +916,7 @@
       document.getElementById("title").textContent = allSongs.length ? ("Playlist: " + (j.name || playlist)) : "This playlist is empty.";
       var sel = document.getElementById("plSort"); sel.value = sortMode; if(sel.value !== sortMode) sel.value = "order";
       applyView();
+      queue = viewSongs.slice(); paintNav();
       var atParam = parseInt(params.get("at") || "", 10);
       if(!isNaN(atParam) && atParam >= 0 && atParam < viewSongs.length){
         queue = viewSongs.slice(); queueIdx = atParam; setVideo(queue[queueIdx]);
