@@ -538,6 +538,14 @@
   }
   function liveStart(){
     if(pinRecActive){ try { pinRecActive.abort(); } catch(e){} pinRecActive = null; }
+    if(!playlistDirCache.length){
+      liveSay("Loading your library first…");
+      fetch(withH("/api/playlist")).then(function(r){ return r.json(); }).then(function(j){ if(j && j.playlists) playlistDirCache = j.playlists; liveStartGo(); }).catch(function(){ liveStartGo(); });
+      return;
+    }
+    liveStartGo();
+  }
+  function liveStartGo(){
     liveSay("Connecting…");
     fetch("/api/live-token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ catalog: buildCatalog(), state: pinState() }) })
       .then(function(r){ return r.json(); })
@@ -718,6 +726,7 @@
     $("pinSay").textContent = "You: " + text;
     pinHistory.push({ who: "user", text: text });
     sfx("chatSend");
+    var sendAsk = function(){
     fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text, state: pinState(), catalog: buildCatalog(), history: pinHistory.slice(-6) }) })
       .then(function(r){ return r.json(); })
       .then(function(j){
@@ -730,6 +739,9 @@
         pinDeferSay = false;
       })
       .catch(function(){ pinSpeak("I couldn't reach my brain — check the connection and try me again."); });
+    };
+    if(playlistDirCache.length) sendAsk();
+    else fetch(withH("/api/playlist")).then(function(r){ return r.json(); }).then(function(j){ if(j && j.playlists) playlistDirCache = j.playlists; sendAsk(); }).catch(function(){ sendAsk(); });
   }
   // ---------- AI Mix ----------
   $("mixBtn").addEventListener("click", function(){
