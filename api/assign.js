@@ -36,11 +36,7 @@ export default async function handler(req, res) {
         const token = 'ft' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 10);
         list.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), project, url, slug, name, token, created: new Date().toISOString() });
         await writeJson(path, { assignments: list });
-        if (body.h) {
-          const idx = await readJson('feed-tokens.json', {});
-          idx[token] = { h: String(body.h), slug, project };
-          await writeJson('feed-tokens.json', idx);
-        }
+        if (body.h) await writeJson('feed-token-' + token + '.json', { h: String(body.h), slug, project });
         res.status(200).json({ ok: true, assignments: list });
         return;
       }
@@ -48,10 +44,7 @@ export default async function handler(req, res) {
         const gone = list.find(a => a.id === String(body.id || ''));
         const next = list.filter(a => a.id !== String(body.id || ''));
         await writeJson(path, { assignments: next });
-        if (gone && gone.token) {
-          const idx = await readJson('feed-tokens.json', {});
-          if (idx && idx[gone.token]) { delete idx[gone.token]; await writeJson('feed-tokens.json', idx); }
-        }
+        if (gone && gone.token) await writeJson('feed-revoked-' + gone.token + '.json', { revoked: true, at: new Date().toISOString() });
         res.status(200).json({ ok: true, assignments: next });
         return;
       }
