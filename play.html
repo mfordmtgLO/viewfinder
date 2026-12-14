@@ -507,6 +507,7 @@
     });
   }
   function pinExecP(a){
+    function normAlbumNameP(s){ return String(s || "").toLowerCase().replace(/\([^)]*\)/g, " ").replace(/\[[^\]]*\]/g, " ").replace(/[^a-z0-9]+/g, " ").replace(/\b(remaster|remastered|deluxe|edition|anniversary|expanded)\b/g, " ").replace(/\s+/g, " ").trim(); }
     if(!a || !a.type) return;
     if(a.type === "clarify"){ pinPending = a.pending || null; return; }
     if(a.type !== "none") pinPending = null;
@@ -542,7 +543,7 @@
         fetchDir(function(dir){
           var i = 0;
           function step(){
-            if(i >= dir.length) return;
+            if(i >= dir.length){ var tN = normAlbumNameP(a.album), hitN = null; (dir || []).forEach(function(p){ if(hitN || !p || !p.name) return; var nN = normAlbumNameP(p.name); if(nN === tN || (tN.length >= 4 && nN.indexOf(tN) >= 0) || (nN.length >= 4 && tN.indexOf(nN) >= 0)) hitN = p.slug; }); if(hitN) location.href = "/play.html?playlist=" + encodeURIComponent(hitN) + hhQ; return; }
             fetch(withH("/api/playlist?slug=" + encodeURIComponent(dir[i].slug) + "&full=1")).then(function(r){ return r.json(); }).then(function(j){
               if(((j && j.songs) || []).some(function(s){ return songAlbum(s).toLowerCase() === String(a.album).toLowerCase(); })) location.href = "/play.html?playlist=" + encodeURIComponent(dir[i].slug) + "&album=" + encodeURIComponent(a.album) + hhQ;
               else { i++; step(); }
