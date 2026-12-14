@@ -466,6 +466,9 @@
     else if(a.type === "pause") pausePlaybackP();
     else if(a.type === "resume") resumePlaybackP();
     else if(a.type === "restart"){ if(queueIdx >= 0 && queue[queueIdx]) setVideo(queue[queueIdx]); }
+    else if(a.type === "shuffle_all"){ pinShuffleAll(); }
+    else if(a.type === "queue_build" && a.segments && a.segments.length){ pinQueueBuild(a.segments); }
+    else if(a.type === "mood_mix" && a.vibe){ var hhM = params.get("h") || hh; location.href = "/?mix=" + encodeURIComponent(a.vibe) + (hhM ? "&h=" + encodeURIComponent(hhM) : ""); }
     else if(a.type === "read_playlist" && a.slug){ pinReadPlaylistP(a.slug); }
     else if(a.type === "more_like_this"){ document.getElementById("btnMore").click(); }
     else if(a.type === "loop"){ if(loopOn !== !!a.on) document.getElementById("btnLoop").click(); }
@@ -544,6 +547,60 @@
         })
         .catch(function(){ pinSpeak("I couldn't reach my brain — check the connection and try me again."); });
     });
+  }
+  function gatherAllPlaylists(cb){
+    fetchDir(function(dir){
+      var list = (dir || []).filter(function(p){ return p.slug; });
+      var out = [], i = 0;
+      function batch(){
+        var part = list.slice(i, i + 12); i += 12;
+        if(!part.length){ cb(out); return; }
+        var pending = part.length;
+        part.forEach(function(p){
+          fetch(withH("/api/playlist?slug=" + encodeURIComponent(p.slug) + "&full=1"))
+            .then(function(r){ return r.json(); })
+            .then(function(j){ (j.songs || []).forEach(function(s){ out.push(s); }); if(--pending === 0) batch(); })
+            .catch(function(){ if(--pending === 0) batch(); });
+        });
+      }
+      batch();
+    });
+  }
+  function pinShuffleAll(){
+    pinDeferSay = true;
+    gatherAllPlaylists(function(songs){
+      var seen = {}, uniq = [];
+      songs.forEach(function(s){ var k = s.provider + ":" + (s.id || s.url); if(!seen[k]){ seen[k] = 1; uniq.push(s); } });
+      if(uniq.length){
+        queue = shuffleArr(uniq); queueIdx = 0; setVideo(queue[0]); scrollToViewer();
+        var pn = document.getElementById("plName"); pn.textContent = "🎧 Whole library — shuffled"; pn.style.display = "block";
+        pinSpeak("Shuffled your whole library — " + uniq.length + " songs.", function(){ if(pinRun) pinListen(); });
+      } else pinSpeak("I couldn't gather your library just now.", function(){ if(pinRun) pinListen(); });
+    });
+  }
+  function pinQueueBuild(segments){
+    pinDeferSay = true;
+    var built = [], labels = [], i = 0;
+    function next(){
+      if(i >= segments.length){
+        if(built.length){
+          queue = built; queueIdx = 0; setVideo(queue[0]); scrollToViewer();
+          var pn = document.getElementById("plName"); pn.textContent = "🎧 Pin's queue"; pn.style.display = "block";
+          pinSpeak("Your queue is ready: " + labels.join(", then ") + " — " + built.length + " songs in all.", function(){ if(pinRun) pinListen(); });
+        } else pinSpeak("I couldn't build that queue — none of those came back with songs.", function(){ if(pinRun) pinListen(); });
+        return;
+      }
+      var seg = segments[i++];
+      if(seg.slug){
+        fetch(withH("/api/playlist?slug=" + encodeURIComponent(seg.slug) + "&full=1"))
+          .then(function(r){ return r.json(); })
+          .then(function(j){ var ss = (j.songs || []).slice(); if(ss.length){ built = built.concat(ss); labels.push((j.name || seg.slug) + " (" + ss.length + ")"); } next(); })
+          .catch(function(){ next(); });
+      } else if(seg.artist){
+        gatherArtist(seg.artist, function(ss){ var sh = shuffleArr((ss || []).slice()); if(sh.length){ built = built.concat(sh); labels.push(seg.artist + " (" + sh.length + ")"); } next(); });
+      } else next();
+    }
+    next();
   }
   function pinReadPlaylistP(slug){
     pinDeferSay = true;
@@ -812,6 +869,9 @@
       });
     }).catch(function(){ document.getElementById("title").textContent = "Could not load this stable."; });
   }
+  var djParam = params.get("dj");
+  if(djParam === "all") pinShuffleAll();
+  else if(djParam){ try { var djSegs = JSON.parse(djParam); if(djSegs && djSegs.length) pinQueueBuild(djSegs); } catch(e){} }
   if("serviceWorker" in navigator){ navigator.serviceWorker.register("/sw.js").catch(function(){}); }
 </script>
 </body>
