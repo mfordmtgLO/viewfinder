@@ -105,6 +105,12 @@
   html.light .plHandle{background:#F1EAD2;color:#0B2240}
   .plSong.dragging{opacity:.9;background:#232838;box-shadow:0 6px 18px rgba(0,0,0,.45);position:relative;z-index:3}
   html.light .plSong.dragging{background:#EFE6C8}
+  .whProj{margin:12px 0 4px;font-weight:700;color:#c9a227}
+  html.light .whProj{color:#0B2240}
+  .whRow{background:#12141a;border:1px solid #333845;border-radius:10px;padding:8px;margin:6px 0}
+  html.light .whRow{background:#FFFDF6;border-color:#E4DCC6}
+  .whFeed{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;word-break:break-all;opacity:.85;margin:4px 0 6px}
+  #webhookCard select{padding:9px;border-radius:8px}
   #chBody{max-height:52vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
   #stableList{max-height:44vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
   #chSaved{display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch}
@@ -282,6 +288,17 @@
     <p class="small" id="plMsg"></p>
     <p class="small">Playlist feed: <code id="epPlaylist"></code><br>
       Playlist player: <code id="epPlaylistPlay"></code></p>
+  </section>
+
+  <section class="card" id="webhookCard" data-tab="playlists">
+    <h2>🔗 Webhooks</h2>
+    <p class="small" style="margin-top:0">Point any playlist at a project — Power Card, the Forge, one of Kailand's sites, any website or dashboard you build. The project reads the playlist from its <b>feed address</b> below. Assigning never changes the playlist; it just writes the pairing down here so you can always find it, copy it, share it, or remove it.</p>
+    <div class="row"><input id="whProject" type="text" placeholder="Project name — e.g. Power Card Forge" aria-label="Project name" style="flex:1"></div>
+    <div class="row"><input id="whUrl" type="url" placeholder="Project website — e.g. https://power-card-forge.vercel.app" aria-label="Project website" style="flex:1"></div>
+    <div class="row"><select id="whPlaylist" aria-label="Playlist to assign" style="flex:1"></select></div>
+    <div class="row"><button id="whAdd" type="button">Assign playlist to project</button></div>
+    <p class="small" id="whMsg"></p>
+    <div id="whList"></div>
   </section>
 
   <section class="card" id="channelCard" data-tab="playlists">
@@ -1482,6 +1499,7 @@
             .then(function(){ noteFreshPl({ slug: p.slug, deleted: true }); sfx("soft"); $("plMsg").textContent = "Deleted “" + p.name + "” ✓."; refreshPlaylists(); });
         });
         btn("▸ Songs", function(){ togglePlSongs(p, row, this); });
+        btn("🔗 Assign", function(){ whAssignFor(p); });
         row.appendChild(b);
         return row;
   }
@@ -1562,6 +1580,92 @@
       handle.addEventListener("pointercancel", onUp);
     });
   }
+  var whAssignments = [];
+  function whFeedUrl(slug){ return location.origin + "/api/playlist/" + encodeURIComponent(slug) + (HH.code ? ("?h=" + HH.code) : ""); }
+  function whFillPlaylists(list){
+    var sel = $("whPlaylist"); if(!sel) return;
+    var cur = sel.value;
+    sel.innerHTML = "";
+    (list || playlistDirCache || []).forEach(function(p){
+      var o = document.createElement("option"); o.value = p.slug; o.textContent = p.name + " · " + p.count + " songs"; sel.appendChild(o);
+    });
+    if(cur) sel.value = cur;
+  }
+  function whLoad(){
+    fetch(withH("/api/assign")).then(function(r){ return r.json(); }).then(function(j){
+      whAssignments = (j && j.assignments) || [];
+      whRender();
+    }).catch(function(){});
+  }
+  function whRender(){
+    var box = $("whList"); if(!box) return;
+    box.innerHTML = "";
+    if(!whAssignments.length){ box.innerHTML = "<p class=\"small\">No assignments yet — point a playlist at a project above and it will live here.</p>"; return; }
+    var byProj = {};
+    whAssignments.forEach(function(a){ (byProj[a.project] = byProj[a.project] || []).push(a); });
+    Object.keys(byProj).sort().forEach(function(proj){
+      var items = byProj[proj];
+      var head = document.createElement("p"); head.className = "whProj"; head.textContent = proj;
+      if(items[0].url){
+        head.appendChild(document.createTextNode(" — "));
+        var link = document.createElement("a"); link.href = items[0].url; link.target = "_blank"; link.rel = "noopener"; link.textContent = items[0].url.replace(/^https?:\/\//, ""); head.appendChild(link);
+      }
+      box.appendChild(head);
+      items.forEach(function(a){
+        var row = document.createElement("div"); row.className = "whRow";
+        var t = document.createElement("div"); t.textContent = (a.name || a.slug) + " · handle: " + a.slug; row.appendChild(t);
+        var feed = document.createElement("div"); feed.className = "whFeed"; feed.textContent = whFeedUrl(a.slug); row.appendChild(feed);
+        var b = document.createElement("div"); b.className = "b";
+        function btn(label, fn){ var x = document.createElement("button"); x.type = "button"; x.textContent = label; x.addEventListener("click", fn); b.appendChild(x); }
+        btn("📋 Copy feed address", function(){ whCopy(whFeedUrl(a.slug), this); });
+        btn("↗ Share", function(){ whShare(a); });
+        btn("🗑 Remove", function(){
+          if(!window.confirm("Remove the assignment of \u201C" + (a.name || a.slug) + "\u201D to " + a.project + "? The playlist itself is not deleted.")) return;
+          fetch("/api/assign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "remove", id: a.id, h: HH.code || undefined }) })
+            .then(function(r){ return r.json(); }).then(function(j){ whAssignments = (j && j.assignments) || []; whRender(); $("whMsg").textContent = "Assignment removed ✓"; sfx("soft"); });
+        });
+        row.appendChild(b);
+        box.appendChild(row);
+      });
+    });
+  }
+  function whCopy(text, btnEl){
+    function done(){ if(btnEl){ var old = btnEl.textContent; btnEl.textContent = "Copied ✓"; setTimeout(function(){ btnEl.textContent = old; }, 1600); } $("whMsg").textContent = "Feed address copied ✓"; sfx("pop"); }
+    if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(function(){ window.prompt("Copy this feed address:", text); });
+    else window.prompt("Copy this feed address:", text);
+  }
+  function whShare(a){
+    var feed = whFeedUrl(a.slug);
+    if(navigator.share) navigator.share({ title: "Playlist feed — " + (a.name || a.slug), text: "Playlist feed for " + a.project + " (" + (a.name || a.slug) + "):", url: feed }).catch(function(){});
+    else whCopy(feed, null);
+  }
+  function whAssignFor(p){
+    whFillPlaylists(playlistDirCache);
+    if($("whPlaylist")) $("whPlaylist").value = p.slug;
+    var card = $("webhookCard");
+    if(card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+    $("whMsg").textContent = "Assigning \u201C" + p.name + "\u201D — name the project and its website, then tap Assign.";
+    var inp = $("whProject"); if(inp) setTimeout(function(){ try { inp.focus({ preventScroll: true }); } catch(e){} }, 350);
+  }
+  $("whAdd").addEventListener("click", function(){
+    var project = $("whProject").value.trim();
+    var url = $("whUrl").value.trim();
+    var slug = $("whPlaylist").value;
+    if(!project){ $("whMsg").textContent = "Name the project first — e.g. Power Card Forge."; return; }
+    if(!slug){ $("whMsg").textContent = "Pick a playlist to assign."; return; }
+    var entry = (playlistDirCache || []).find(function(p){ return p.slug === slug; });
+    $("whMsg").textContent = "Assigning…";
+    fetch("/api/assign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "add", project: project, url: url, slug: slug, name: entry ? entry.name : slug, h: HH.code || undefined }) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if(j && j.error){ $("whMsg").textContent = "That assignment could not be saved — try again."; return; }
+        whAssignments = (j && j.assignments) || whAssignments;
+        whRender();
+        $("whMsg").textContent = (j && j.dupe) ? "That playlist is already assigned to that project ✓" : "Assigned ✓ — its feed address is in the list below.";
+        sfx("success");
+      })
+      .catch(function(){ $("whMsg").textContent = "That assignment could not be saved — check your connection."; });
+  });
   function refreshPlaylists(){
     fetch(withH("/api/playlist")).then(function(r){ return r.json(); }).then(function(j){
       if(j && j.storageOk === false){
@@ -1591,6 +1695,7 @@
       if(!mine.length) box.innerHTML += "<p class=\"small\">Nothing here yet — playlists you build yourself (mixes, CSV imports, favorites) live in this group.</p>";
       mine.forEach(function(p){ box.appendChild(plRow(p)); });
       paintPlShare();
+      whFillPlaylists(list); whLoad();
     }).catch(function(){});
   }
   refreshPlaylists();
