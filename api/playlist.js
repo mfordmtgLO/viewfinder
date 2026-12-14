@@ -16,6 +16,11 @@ import { nsPrefix } from './_households.js';
 
 const MAX_SONGS = 5000;
 const PATH = (prefix, slug) => prefix + 'playlist-' + slug + '.json';
+// Storage keys are EXACT. Import-derived slugs keep the YouTube playlist
+// id's underscores (yt-pl-..._..), and the client slugifies its own names
+// before sending. A lookup must never re-slugify: slugify() rewrites '_'
+// to '-', the doc is missed, and the playlist reads back empty.
+const keySlug = (s) => String(s || 'main').replace(/[^\w.-]+/g, '').replace(/^\.+/, '') || 'main';
 const INDEX_PATH = (prefix) => prefix + 'playlists-index.json';
 
 async function load(prefix, slug) {
@@ -118,7 +123,7 @@ export default async function handler(req, res) {
       res.status(200).json({ playlists: idx, storageOk: true });
       return;
     }
-    const slug = slugify(req.query.slug || 'main', 'main');
+    const slug = keySlug(req.query.slug);
     const data = await load(nsPrefix(req.query.h), slug);
     const total = data.songs.length;
     if (req.query.full === '1') { res.status(200).json({ ...data, total }); return; }
@@ -131,7 +136,7 @@ export default async function handler(req, res) {
   if (req.method === 'POST') {
     const body = req.body || {};
     const prefix = nsPrefix(body.h);
-    const slug = slugify(body.slug || 'main', 'main');
+    const slug = keySlug(body.slug);
     const name = String(body.name || '').trim().slice(0, 80);
 
     if (body.action === 'rename') {
