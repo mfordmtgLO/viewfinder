@@ -62,6 +62,7 @@
     ["Achird", "friendly"]
   ];
   var grid = document.getElementById("grid"), statusEl = document.getElementById("status"), player = document.getElementById("player");
+  var inFlight = null;
   var pick = ""; try { pick = localStorage.getItem("vf-audition-pick") || ""; } catch(e){}
   function currentLine(){ var r = document.querySelector("input[name=line]:checked"); return r ? r.value : ""; }
   document.getElementById("lines").addEventListener("change", function(){
@@ -81,21 +82,35 @@
     var go = document.createElement("span"); go.className = "go"; go.textContent = "▶ Hear her";
     card.appendChild(star); card.appendChild(nm); card.appendChild(tg); card.appendChild(go);
     card.addEventListener("click", function(){
+      // Prime the audio element inside the tap itself — iOS only lets
+      // sound play later if the element was blessed by a real gesture.
+      try { player.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA="; player.play().catch(function(){}); } catch(e){}
+      if(inFlight){ try { inFlight.abort(); } catch(e){} }
       document.querySelectorAll(".voice").forEach(function(c){ c.classList.remove("playing"); });
+      document.querySelectorAll(".voice .go").forEach(function(g){ if(g !== go) g.textContent = "▶ Hear her"; });
       card.classList.add("playing"); go.textContent = "…fetching her voice";
       statusEl.textContent = "";
-      fetch("/api/voice-audition", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ voice: name, text: currentLine() }) })
+      var slowTimer = setTimeout(function(){ statusEl.textContent = "Still fetching — the first play of each voice is slow (Google renders it fresh). After that it's saved and instant."; }, 5000);
+      var ctl = ("AbortController" in window) ? new AbortController() : null;
+      inFlight = ctl;
+      fetch("/api/voice-audition", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ voice: name, text: currentLine() }), signal: ctl ? ctl.signal : undefined })
         .then(function(r){ return r.json(); })
         .then(function(j){
+          clearTimeout(slowTimer);
           go.textContent = "▶ Hear her";
           if(!j || j.error || !j.audio){ statusEl.textContent = (j && j.error) || "That voice didn't render — try another."; card.classList.remove("playing"); return; }
+          statusEl.textContent = j.cached ? "" : "Got her — that voice is saved now, so the next play is instant.";
           var bin = atob(j.audio), bytes = new Uint8Array(bin.length);
           for(var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
           player.src = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
-          player.play().catch(function(){ statusEl.textContent = "Tap again — the phone wants a fresh tap to play sound."; });
+          player.play().catch(function(){ statusEl.textContent = "Tap the card once more — the phone wants a fresh tap to play sound."; });
           player.onended = function(){ card.classList.remove("playing"); };
         })
-        .catch(function(){ go.textContent = "▶ Hear her"; card.classList.remove("playing"); statusEl.textContent = "Couldn't reach the voice service — check your connection and try again."; });
+        .catch(function(err){
+          clearTimeout(slowTimer);
+          if(err && err.name === "AbortError") return;
+          go.textContent = "▶ Hear her"; card.classList.remove("playing"); statusEl.textContent = "Couldn't reach the voice service — check your connection and try again.";
+        });
     });
     grid.appendChild(card);
   });
