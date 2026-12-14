@@ -1621,7 +1621,7 @@
         btn("↗ Share", function(){ whShare(a); });
         btn("🗑 Remove", function(){
           if(!window.confirm("Remove the assignment of \u201C" + (a.name || a.slug) + "\u201D to " + a.project + "? The playlist itself is not deleted.")) return;
-          fetch("/api/assign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "remove", id: a.id, h: HH.code || undefined }) })
+          fetch("/api/assign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "remove", id: a.id, token: a.token || undefined, h: HH.code || undefined }) })
             .then(function(r){ return r.json(); }).then(function(j){ whAssignments = (j && j.assignments) || []; whRender(); $("whMsg").textContent = "Assignment removed ✓"; sfx("soft"); });
         });
         row.appendChild(b);
