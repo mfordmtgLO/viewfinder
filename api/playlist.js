@@ -36,12 +36,37 @@ async function loadIndex(prefix) {
   return Array.isArray(d.playlists) ? d.playlists : [];
 }
 
+const SONG_INDEX_PATH = (prefix) => prefix + 'song-index.json';
+function songIndexEntry(s, slug, i){
+  const title = String((s && s.title) || '');
+  const artist = String((s && (s.albumArtist || (title.indexOf(' - ') > 0 ? title.split(' - ')[0] : ''))) || '');
+  return { t: title, a: artist, al: String((s && s.album) || ''), pl: slug, i };
+}
+async function loadSongIndex(prefix){
+  const d = await readJson(SONG_INDEX_PATH(prefix), { songs: [] });
+  return Array.isArray(d.songs) ? d.songs : [];
+}
+async function updateSongIndex(prefix, data){
+  try {
+    const kept = (await loadSongIndex(prefix)).filter(e => e.pl !== data.playlist);
+    const mine = (data.songs || []).map((s, i) => songIndexEntry(s, data.playlist, i));
+    await writeJson(SONG_INDEX_PATH(prefix), { songs: kept.concat(mine).slice(0, 20000), builtAt: new Date().toISOString() });
+  } catch (e) {}
+}
+async function purgeSongIndex(prefix, slug){
+  try {
+    const kept = (await loadSongIndex(prefix)).filter(e => e.pl !== slug);
+    await writeJson(SONG_INDEX_PATH(prefix), { songs: kept, builtAt: new Date().toISOString() });
+  } catch (e) {}
+}
+
 async function saveWithIndex(prefix, data) {
   const stored = await writeJson(PATH(prefix, data.playlist), data);
   const idx = (await loadIndex(prefix)).filter(p => p.slug !== data.playlist);
   idx.push({ slug: data.playlist, name: data.name || data.playlist, count: data.songs.length, updated: data.updated, source: data.source || undefined });
   idx.sort((a, b) => String(a.name).localeCompare(String(b.name)));
   const indexStored = await writeJson(INDEX_PATH(prefix), { playlists: idx });
+  await updateSongIndex(prefix, data);
   return stored && indexStored;
 }
 
@@ -49,6 +74,7 @@ async function removeFromIndex(prefix, slug) {
   const idx = (await loadIndex(prefix)).filter(p => p.slug !== slug);
   await writeJson(INDEX_PATH(prefix), { playlists: idx });
   await writeJson(PATH(prefix, slug), { playlist: slug, name: '', updated: new Date().toISOString(), songs: [] });
+  await purgeSongIndex(prefix, slug);
 }
 
 async function importYoutubePlaylist(url, ytKey) {
@@ -91,6 +117,27 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') { res.status(204).end(); return; }
 
   if (req.method === 'GET') {
+    if (req.query.songindex === '1' || req.query.rebuildindex === '1') {
+      const prefix = nsPrefix(req.query.h);
+      if (req.query.songindex === '1') {
+        const songs = await loadSongIndex(prefix);
+        res.status(200).json({ songs, missing: !songs.length });
+        return;
+      }
+      const paths = await listPaths(prefix + 'playlist-');
+      let entries = [], docs = 0;
+      for (const path of paths) {
+        if (!path.endsWith('.json')) continue;
+        const rslug = path.slice((prefix + 'playlist-').length, -5);
+        const doc = await load(prefix, rslug);
+        if (doc.songs.length) docs++;
+        doc.songs.forEach((sv, i) => entries.push(songIndexEntry(sv, rslug, i)));
+      }
+      entries = entries.slice(0, 20000);
+      await writeJson(SONG_INDEX_PATH(prefix), { songs: entries, builtAt: new Date().toISOString() });
+      res.status(200).json({ rebuilt: true, playlists: docs, songs: entries.length });
+      return;
+    }
     if (!req.query.slug) { // no slug = list every playlist (the directory)
       const prefix = nsPrefix(req.query.h);
       const indexRead = await readJsonWithStatus(INDEX_PATH(prefix), { playlists: [] });
