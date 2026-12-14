@@ -44,7 +44,8 @@ export default async function handler(req, res) {
         const gone = list.find(a => a.id === String(body.id || ''));
         const next = list.filter(a => a.id !== String(body.id || ''));
         await writeJson(path, { assignments: next });
-        if (gone && gone.token) await writeJson('feed-revoked-' + gone.token + '.json', { revoked: true, at: new Date().toISOString() });
+        const tok = String(body.token || '') || (gone && gone.token) || '';
+        if (tok) await writeJson('feed-revoked-' + tok + '.json', { revoked: true, at: new Date().toISOString() });
         res.status(200).json({ ok: true, assignments: next });
         return;
       }
