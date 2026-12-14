@@ -512,6 +512,14 @@
   }
   function liveStart(){
     if(pinRecActive){ try { pinRecActive.abort(); } catch(e){} pinRecActive = null; }
+    if(!pinDir){
+      liveSay("Loading your library first…");
+      fetchDir(function(){ liveStartGo(); });
+      return;
+    }
+    liveStartGo();
+  }
+  function liveStartGo(){
     liveSay("Connecting…");
     fetch("/api/live-token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ catalog: buildPinCatalog(), state: pinStateP() }) })
       .then(function(r){ return r.json(); })
@@ -590,7 +598,7 @@
   }
   function fetchDir(cb){
     if(pinDir){ cb(pinDir); return; }
-    fetch(withH("/api/playlist")).then(function(r){ return r.json(); }).then(function(j){ pinDir = (j && j.playlists) || []; cb(pinDir); }).catch(function(){ pinDir = []; cb(pinDir); });
+    fetch(withH("/api/playlist")).then(function(r){ return r.json(); }).then(function(j){ pinDir = (j && j.playlists) || []; cb(pinDir); }).catch(function(){ cb([]); });
   }
   function gatherArtist(artist, cb){
     var needle = String(artist || "").toLowerCase(); if(!needle){ cb([]); return; }
