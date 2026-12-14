@@ -533,9 +533,11 @@
     liveFlushAudio();
     if(liveWs){ var w = liveWs; liveWs = null; try { w.onclose = null; w.close(); } catch(e){} }
     if(liveSpeakSaved){ pinSpeak = liveSpeakSaved; liveSpeakSaved = null; }
+    if(pinRun && !pinRunBlocked) setTimeout(function(){ if(pinRun && !liveOn) pinListen(); }, 700);
     if(!silent) liveSay("");
   }
   function liveStart(){
+    if(pinRecActive){ try { pinRecActive.abort(); } catch(e){} pinRecActive = null; }
     liveSay("Connecting…");
     fetch("/api/live-token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ catalog: buildCatalog(), state: pinState() }) })
       .then(function(r){ return r.json(); })
@@ -565,7 +567,7 @@
 
   // Run mode: hands-free. Pin re-opens the mic after every answer and
   // after every silence, until told "stop listening" (or the toggle).
-  var pinRun = false, pinRunBlocked = false;
+  var pinRun = false, pinRunBlocked = false, pinRecActive = null;
   try { pinRun = localStorage.getItem("vf-runmode") === "1"; } catch(e){}
   function paintPinRun(){ $("pinRun").textContent = pinRun ? "🏃 Run: On" : "🏃 Run: Off"; }
   function setPinRun(on){ pinRun = !!on; if(on) pinRunBlocked = false; try { localStorage.setItem("vf-runmode", pinRun ? "1" : "0"); } catch(e){} paintPinRun(); pinWake(on); }
@@ -601,16 +603,17 @@
       .catch(function(){ pinSpeak("I couldn't open that playlist just now.", function(){ if(pinRun) pinListen(); }); });
   }
   function pinListen(){
+    if(liveOn) return;
     if("speechSynthesis" in window && speechSynthesis.speaking) speechSynthesis.cancel();
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if(!SR){ $("pinSay").textContent = "Voice input isn't available in this browser — type to Pin instead; she reads just as well."; $("pinText").focus(); return; }
-    var rec; try { rec = new SR(); } catch(e){ return; }
+    var rec; try { rec = new SR(); } catch(e){ return; } pinRecActive = rec;
     rec.lang = "en-US"; rec.interimResults = false; rec.maxAlternatives = 1;
     $("pinMic").textContent = "👂 Listening…";
     var heard = false;
     rec.onresult = function(e){ heard = true; var t = (e.results[0][0].transcript || "").trim(); $("pinMic").textContent = "🎤 Talk to Pin"; if(t) pinAsk(t); };
-    rec.onerror = function(ev){ if(ev && (ev.error === "not-allowed" || ev.error === "service-not-allowed")) pinRunBlocked = true; $("pinMic").textContent = "🎤 Talk to Pin"; };
-    rec.onend = function(){ $("pinMic").textContent = "🎤 Talk to Pin"; if(pinRun && !heard && !pinRunBlocked) setTimeout(function(){ if(pinRun) pinListen(); }, 800); };
+    rec.onerror = function(ev){ pinRecActive = null; if(ev && (ev.error === "not-allowed" || ev.error === "service-not-allowed")) pinRunBlocked = true; $("pinMic").textContent = "🎤 Talk to Pin"; };
+    rec.onend = function(){ pinRecActive = null; $("pinMic").textContent = "🎤 Talk to Pin"; if(pinRun && !heard && !pinRunBlocked) setTimeout(function(){ if(pinRun) pinListen(); }, 800); };
     try { rec.start(); } catch(e){ $("pinMic").textContent = "🎤 Talk to Pin"; }
   }
   $("pinMic").addEventListener("click", function(){ pinPrimeSpeech(); pinListen(); });
@@ -644,6 +647,20 @@
     }
     step();
   }
+  function pinAnchorQ(q){
+    if(!q || !pinNow) return q;
+    var title = pinNow.title || "", artist = artistOfSong(pinNow) || "";
+    var ctx = (title + " " + artist).toLowerCase();
+    var nq = String(q).toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+    if(!nq) return q;
+    var words = nq.split(" "), matched = false;
+    while(words.length){ if(ctx.indexOf(words.join(" ")) >= 0){ matched = true; break; } words.pop(); }
+    if(!matched) return q;
+    var song = title.indexOf(" - ") >= 0 ? title.slice(title.indexOf(" - ") + 3) : title;
+    song = song.replace(/\([^)]*\)/g, " ").replace(/\[[^\]]*\]/g, " ").replace(/\s+/g, " ").trim();
+    if(!song || String(q).toLowerCase().indexOf(song.toLowerCase()) >= 0) return q;
+    return q + " " + song;
+  }
   function pinExec(a){
     if(!a || !a.type) return;
     if(a.type === "clarify"){ pinPending = a.pending || null; return; }
@@ -672,7 +689,7 @@
         else $("pinSay").textContent = "Pin: I couldn't find that song in your library after all.";
       });
     } else if(a.type === "dealers_choice" && (a.artist || a.q)){
-      fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: a.q || (a.artist + " songs"), kind: "song" }) })
+      fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: pinAnchorQ(a.q || (a.artist + " songs")), kind: "song" }) })
         .then(function(r){ return r.json(); })
         .then(function(j){
           var vids = (j && j.videos) || [];
