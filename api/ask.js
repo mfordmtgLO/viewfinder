@@ -3,6 +3,9 @@
 // Gemini decides what Pin says and what the app should do; the client
 // executes the action against the real library. Pin is warm, brief, and
 // says "fetch" a lot — fetching music is her whole job.
+import { readJson } from './_blob.js';
+import { nsPrefix } from './_households.js';
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -36,6 +39,35 @@ export default async function handler(req, res) {
   const scanLine = scanHits.length
     ? 'DETERMINISTIC CATALOG SCAN — trust this over your own reading of the catalog: this request mentions these library playlists: ' + scanHits.slice(0, 6).join('; ') + '.'
     : 'DETERMINISTIC CATALOG SCAN: no library playlist name matches the words of this request (individual songs in the catalog may still match).';
+
+  // Deterministic SONG scan against the household song index: the catalog
+  // only names playlists, so a specific song inside a playlist is invisible
+  // to the model unless this scan surfaces it.
+  const wrapQ = (s) => ' ' + String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+  let songScanLine = '';
+  try {
+    const hhCode = req.body && req.body.h;
+    if (hhCode) {
+      const si = await readJson(nsPrefix(hhCode) + 'song-index.json', { songs: [] });
+      const entries = Array.isArray(si && si.songs) ? si.songs : [];
+      const hits = [];
+      for (const e of entries) {
+        const t = String((e && e.t) || '');
+        const part = t.indexOf(' - ') > 0 ? t.slice(t.indexOf(' - ') + 3) : t;
+        if ((part.length >= 4 && reqText.includes(wrapQ(part))) || (t.length >= 4 && reqText.includes(wrapQ(t)))) hits.push(e);
+        if (hits.length >= 6) break;
+      }
+      const albMap = {};
+      entries.forEach(function(e){ if (e && e.al && String(e.al).length >= 4 && reqText.includes(wrapQ(e.al))) albMap[e.al] = (albMap[e.al] || 0) + 1; });
+      const albHits = Object.keys(albMap).slice(0, 3);
+      const parts = [];
+      if (hits.length) parts.push('these songs ARE in the library: ' + hits.map(function(e){ return '"' + e.t + '" (playlist slug ' + e.pl + ')'; }).join('; ') + '. For play_song, use the title exactly as shown');
+      if (albHits.length) parts.push('these albums ARE in the library: ' + albHits.map(function(a){ return '"' + a + '" (' + albMap[a] + ' songs)'; }).join('; '));
+      songScanLine = parts.length
+        ? 'DETERMINISTIC SONG SCAN — trust this over your own reading of the catalog: this request mentions ' + parts.join(' and ') + '.'
+        : 'DETERMINISTIC SONG SCAN: no library song or album title matches the words of this request (playlist names may still match — see the catalog scan).';
+    }
+  } catch (e) {}
 
   const prompt = [
     'You are Pin, the voice of Fetch Player, a personal music and video library app. You speak out loud, so be warm, natural and BRIEF — one or two short sentences. You love the word "fetch": you fetch songs, albums and playlists for your person. Use it naturally, not in every sentence.',
@@ -96,6 +128,7 @@ export default async function handler(req, res) {
     '',
     'APP STATE: ' + JSON.stringify(state).slice(0, 1500),
     scanLine,
+    songScanLine,
     'LIBRARY CATALOG: ' + JSON.stringify(catalog).slice(0, 60000),
     'RECENT CONVERSATION: ' + JSON.stringify(history),
     'USER SAYS: ' + text,
