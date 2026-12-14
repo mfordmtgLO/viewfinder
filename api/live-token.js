@@ -55,17 +55,32 @@ function liveSetup(catalog, state) {
   };
 }
 
+const MINT_URLS = [
+  'https://generativelanguage.googleapis.com/v1alpha/authTokens',
+  'https://generativelanguage.googleapis.com/v1beta/authTokens',
+  'https://generativelanguage.googleapis.com/v1alpha/auth_tokens',
+  'https://generativelanguage.googleapis.com/v1beta/auth_tokens',
+];
 async function mint(key, authToken) {
-  const r = await fetch('https://generativelanguage.googleapis.com/v1alpha/authTokens', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-    body: JSON.stringify({ authToken: authToken }),
-  });
-  const j = await r.json().catch(function(){ return {}; });
-  if (!r.ok) return { err: (j.error && j.error.message) || ('HTTP ' + r.status) };
-  const name = j.name || (j.authToken && j.authToken.name) || '';
-  if (!name) return { err: 'Token service answered without a token name.' };
-  return { token: name };
+  let lastErr = '';
+  for (const url of MINT_URLS) {
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({ authToken: authToken }),
+    });
+    const raw = await r.text();
+    let j = {}; try { j = JSON.parse(raw); } catch (e) {}
+    if (r.ok) {
+      const name = j.name || (j.authToken && j.authToken.name) || '';
+      if (name) return { token: name };
+      lastErr = 'HTTP 200 but no token name in: ' + raw.slice(0, 200);
+    } else {
+      lastErr = url.split('/').slice(3).join('/') + ' -> HTTP ' + r.status + ' ' + ((j.error && j.error.message) || raw.slice(0, 160));
+      if (r.status !== 404) break; // a non-404 is a real answer about the request itself
+    }
+  }
+  return { err: lastErr };
 }
 
 export default async function handler(req, res) {
