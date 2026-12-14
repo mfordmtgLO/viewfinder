@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pin Voice Audition — Fetch Player</title>
+<style>
+  :root{ --bg:#17181d; --card:#20222b; --line:#333845; --ink:#f2f0e9; --muted:#a7a294; --gold:#c9a227; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; background:var(--bg); color:var(--ink); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; padding:14px 14px 40px; }
+  a.back{ color:var(--gold); text-decoration:none; font-size:14px; }
+  h1{ font-size:21px; margin:10px 0 4px; }
+  p.sub{ color:var(--muted); font-size:14px; margin:0 0 14px; line-height:1.45; }
+  .lines{ background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:14px; }
+  .lines p{ margin:0 0 8px; font-size:13px; color:var(--muted); }
+  .lines label{ display:block; padding:7px 8px; border-radius:8px; font-size:14.5px; line-height:1.35; cursor:pointer; }
+  .lines label.sel{ background:#2a2e3c; }
+  .lines input{ margin-right:8px; }
+  .grid{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .voice{ background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; text-align:left; color:var(--ink); cursor:pointer; width:100%; }
+  .voice .nm{ font-size:16.5px; font-weight:700; display:block; }
+  .voice .tag{ color:var(--muted); font-size:13px; display:block; margin:2px 0 8px; }
+  .voice .go{ color:var(--gold); font-size:14px; font-weight:600; }
+  .voice.playing{ border-color:var(--gold); }
+  .voice.pick{ border-color:var(--gold); box-shadow:0 0 0 1px var(--gold) inset; }
+  .star{ float:right; font-size:18px; background:none; border:none; cursor:pointer; padding:2px 4px; }
+  #status{ min-height:1.3em; color:var(--muted); font-size:14px; margin:12px 2px; }
+  .note{ color:var(--muted); font-size:13px; line-height:1.5; margin-top:16px; }
+</style>
+</head>
+<body>
+<a class="back" href="/">← Back to Fetch Player</a>
+<h1>🎙 Pin voice audition</h1>
+<p class="sub">These are Google's preset voices — the same catalog a live, conversational Pin would speak with. Pick a line, then tap a voice to hear it. Star the one that sounds most like her.</p>
+
+<div class="lines" id="lines">
+  <p>THE LINE SHE'LL SAY</p>
+  <label class="sel"><input type="radio" name="line" checked value="Hi Mike — fetch! Tell me what you'd like to hear.">“Hi Mike — fetch! Tell me what you'd like to hear.”</label>
+  <label><input type="radio" name="line" value="Fetching A Farewell to Kings — that's Rush's fifth studio album.">“Fetching A Farewell to Kings — that's Rush's fifth studio album.”</label>
+  <label><input type="radio" name="line" value="Want me to shuffle your Greta Van Fleet songs, play a specific album, or dealer's choice — I'll fetch something fresh?">“Want me to shuffle your Greta Van Fleet songs, play a specific album, or dealer's choice?”</label>
+</div>
+
+<div id="status"></div>
+<div class="grid" id="grid"></div>
+
+<p class="note">Honest note: none of these is her exact avocado voice — that one can't be loaded into Google's system. This is about finding the closest cousin. If one passes your ears, the next step is a test toggle that lets Pin actually talk with you in that voice. If none do, we keep Ava and park this.</p>
+
+<audio id="player"></audio>
+<script>
+  var VOICES = [
+    ["Aoede", "breezy and light"],
+    ["Kore", "firm and clear"],
+    ["Leda", "youthful"],
+    ["Sulafat", "warm"],
+    ["Callirrhoe", "easy-going"],
+    ["Autonoe", "bright"],
+    ["Despina", "smooth"],
+    ["Erinome", "clear, soft edge"],
+    ["Laomedeia", "upbeat"],
+    ["Vindemiatrix", "gentle"],
+    ["Pulcherrima", "forward and lively"],
+    ["Achird", "friendly"]
+  ];
+  var grid = document.getElementById("grid"), statusEl = document.getElementById("status"), player = document.getElementById("player");
+  var pick = ""; try { pick = localStorage.getItem("vf-audition-pick") || ""; } catch(e){}
+  function currentLine(){ var r = document.querySelector("input[name=line]:checked"); return r ? r.value : ""; }
+  document.getElementById("lines").addEventListener("change", function(){
+    document.querySelectorAll("#lines label").forEach(function(l){ l.classList.toggle("sel", !!l.querySelector("input:checked")); });
+  });
+  VOICES.forEach(function(v){
+    var name = v[0], tag = v[1];
+    var card = document.createElement("div"); card.className = "voice" + (pick === name ? " pick" : "");
+    var star = document.createElement("button"); star.className = "star"; star.type = "button"; star.textContent = pick === name ? "★" : "☆"; star.title = "Mark as the one";
+    star.addEventListener("click", function(ev){ ev.stopPropagation(); pick = (pick === name ? "" : name); try { localStorage.setItem("vf-audition-pick", pick); } catch(e){}
+      document.querySelectorAll(".voice").forEach(function(c){ c.classList.remove("pick"); });
+      document.querySelectorAll(".star").forEach(function(x){ x.textContent = "☆"; });
+      if(pick){ card.classList.add("pick"); star.textContent = "★"; statusEl.textContent = name + " starred — that's your pick. Tell Kendo and he'll wire her up."; }
+    });
+    var nm = document.createElement("span"); nm.className = "nm"; nm.textContent = name;
+    var tg = document.createElement("span"); tg.className = "tag"; tg.textContent = tag;
+    var go = document.createElement("span"); go.className = "go"; go.textContent = "▶ Hear her";
+    card.appendChild(star); card.appendChild(nm); card.appendChild(tg); card.appendChild(go);
+    card.addEventListener("click", function(){
+      document.querySelectorAll(".voice").forEach(function(c){ c.classList.remove("playing"); });
+      card.classList.add("playing"); go.textContent = "…fetching her voice";
+      statusEl.textContent = "";
+      fetch("/api/voice-audition", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ voice: name, text: currentLine() }) })
+        .then(function(r){ return r.json(); })
+        .then(function(j){
+          go.textContent = "▶ Hear her";
+          if(!j || j.error || !j.audio){ statusEl.textContent = (j && j.error) || "That voice didn't render — try another."; card.classList.remove("playing"); return; }
+          var bin = atob(j.audio), bytes = new Uint8Array(bin.length);
+          for(var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          player.src = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+          player.play().catch(function(){ statusEl.textContent = "Tap again — the phone wants a fresh tap to play sound."; });
+          player.onended = function(){ card.classList.remove("playing"); };
+        })
+        .catch(function(){ go.textContent = "▶ Hear her"; card.classList.remove("playing"); statusEl.textContent = "Couldn't reach the voice service — check your connection and try again."; });
+    });
+    grid.appendChild(card);
+  });
+</script>
+</body>
+</html>
