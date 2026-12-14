@@ -120,6 +120,10 @@
     <label style="color:#a7a294;font-size:13px;display:flex;align-items:center;gap:6px">Pin's speed <input id="pinRate" type="range" min="0.7" max="1.3" step="0.01" style="width:110px"></label>
     <button id="pinVoiceTest" type="button" style="background:#2a2e3c;color:#f2f0e9;border:1px solid #454b5e;border-radius:9px;padding:7px 12px;font-size:13px;cursor:pointer">▶ Hear her</button>
   </div>
+  <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px">
+    <button id="livePinBtn" type="button" style="background:#2a2e3c;color:#f2f0e9;border:1px solid #454b5e;border-radius:9px;padding:8px 13px;font-size:14px;cursor:pointer">🎙 Talk live to Pin (test)</button>
+    <span id="livePinState" style="color:#a7a294;font-size:13px"></span>
+  </div>
 </div>
 <div id="plControls">
   <input id="plFilter" type="search" placeholder="Filter this playlist — artist, song…" aria-label="Filter playlist">
@@ -433,6 +437,100 @@
   (function(){ var pp = document.getElementById("pinPitch"), pr = document.getElementById("pinRate"); if(!pp || !pr) return; pp.value = pinPitch(); pr.value = pinRate(); pp.addEventListener("input", function(){ try { localStorage.setItem("vf-pin-pitch", pp.value); } catch(e){} }); pr.addEventListener("input", function(){ try { localStorage.setItem("vf-pin-rate", pr.value); } catch(e){} }); var tb = document.getElementById("pinVoiceTest"); if(tb) tb.addEventListener("click", function(){ pinSpeak("Hi Mike \u2014 fetch! Tell me what you would like to hear.", null); }); })();
 
   paintPinMuteP();
+  // ===== Live Pin (test): Gemini Live with Callirrhoe, Mike's audition pick =====
+  var liveOn = false, liveWs = null, liveCtx = null, liveProc = null, liveStream = null;
+  var liveOutCtx = null, liveNextT = 0, liveSources = [], liveIdleTimer = null, liveSpeakSaved = null;
+  var liveBtn = document.getElementById("livePinBtn"), liveStateEl = document.getElementById("livePinState");
+  function liveSay(t){ if(liveStateEl) liveStateEl.textContent = t; }
+  function paintLiveBtn(){ if(liveBtn) liveBtn.textContent = liveOn ? "⏹ Stop Live Pin" : "🎙 Talk live to Pin (test)"; }
+  function liveArmIdle(){ if(liveIdleTimer) clearTimeout(liveIdleTimer); liveIdleTimer = setTimeout(function(){ if(liveOn){ liveSay("Live Pin closed itself after a quiet spell."); liveStop(); } }, 30000); }
+  function liveB64(int16){ var bytes = new Uint8Array(int16.buffer, int16.byteOffset, int16.byteLength), bin = ""; for(var i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return btoa(bin); }
+  function liveDownsample(buf, from, to){ var ratio = from / to, len = Math.max(1, Math.floor(buf.length / ratio)), out = new Int16Array(len); for(var i = 0; i < len; i++){ var v = buf[Math.floor(i * ratio)] || 0; out[i] = Math.max(-1, Math.min(1, v)) * 0x7FFF; } return out; }
+  function liveStartMic(){
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ liveSay("This browser won't open the mic for Live Pin."); return; }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function(stream){
+      if(!liveOn) { stream.getTracks().forEach(function(t){ t.stop(); }); return; }
+      liveStream = stream;
+      var AC = window.AudioContext || window.webkitAudioContext;
+      liveCtx = new AC();
+      var src = liveCtx.createMediaStreamSource(stream);
+      liveProc = liveCtx.createScriptProcessor(4096, 1, 1);
+      src.connect(liveProc); liveProc.connect(liveCtx.destination);
+      liveProc.onaudioprocess = function(e){
+        if(!liveWs || liveWs.readyState !== 1) return;
+        var pcm = liveDownsample(e.inputBuffer.getChannelData(0), liveCtx.sampleRate, 16000);
+        try { liveWs.send(JSON.stringify({ realtimeInput: { audio: { data: liveB64(pcm), mimeType: "audio/pcm;rate=16000" } } })); } catch(err){}
+      };
+    }).catch(function(){ liveSay("Mic blocked — allow microphone access to talk live."); liveStop(); });
+  }
+  function livePlayPcm(b64){
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if(!liveOutCtx){ liveOutCtx = new AC({ sampleRate: 24000 }); liveNextT = 0; }
+    if(liveOutCtx.state === "suspended") liveOutCtx.resume();
+    var bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for(var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    var pcm = new Int16Array(bytes.buffer, 0, Math.floor(bytes.length / 2));
+    if(!pcm.length) return;
+    var buf = liveOutCtx.createBuffer(1, pcm.length, 24000), ch = buf.getChannelData(0);
+    for(var j = 0; j < pcm.length; j++) ch[j] = pcm[j] / 32768;
+    var src = liveOutCtx.createBufferSource(); src.buffer = buf; src.connect(liveOutCtx.destination);
+    var t = Math.max(liveOutCtx.currentTime + 0.05, liveNextT);
+    try { src.start(t); } catch(e){ return; }
+    liveNextT = t + buf.duration; liveSources.push(src);
+    src.onended = function(){ var ix = liveSources.indexOf(src); if(ix >= 0) liveSources.splice(ix, 1); };
+  }
+  function liveFlushAudio(){ liveSources.forEach(function(x){ try { x.stop(); } catch(e){} }); liveSources = []; liveNextT = 0; }
+  function liveHandle(msg){
+    if(msg.setupComplete){ liveSay("Live — speak now. Tap Stop when you're done."); liveStartMic(); liveArmIdle(); return; }
+    if(msg.toolCall && msg.toolCall.functionCalls){
+      msg.toolCall.functionCalls.forEach(function(fc){
+        var a = { type: fc.name }; var args = fc.args || {};
+        Object.keys(args).forEach(function(k){ a[k] = args[k]; });
+        try { pinExecP(a); } catch(e){}
+        if(liveWs && liveWs.readyState === 1){ try { liveWs.send(JSON.stringify({ toolResponse: { functionResponses: [{ id: fc.id, name: fc.name, response: { result: "done" } }] } })); } catch(e){} }
+      });
+      liveArmIdle(); return;
+    }
+    var sc = msg.serverContent; if(!sc) return;
+    if(sc.interrupted){ liveFlushAudio(); return; }
+    if(sc.outputTranscription && sc.outputTranscription.text) $("pinSay").textContent = "Pin: " + sc.outputTranscription.text;
+    if(sc.inputTranscription && sc.inputTranscription.text) liveSay("You: " + sc.inputTranscription.text);
+    if(sc.modelTurn && sc.modelTurn.parts) sc.modelTurn.parts.forEach(function(p){ if(p.inlineData && p.inlineData.data) livePlayPcm(p.inlineData.data); });
+    if(sc.turnComplete) liveArmIdle();
+  }
+  function liveStop(silent){
+    liveOn = false; paintLiveBtn();
+    if(liveIdleTimer) clearTimeout(liveIdleTimer);
+    if(liveProc){ try { liveProc.disconnect(); } catch(e){} liveProc = null; }
+    if(liveCtx){ try { liveCtx.close(); } catch(e){} liveCtx = null; }
+    if(liveStream){ liveStream.getTracks().forEach(function(t){ t.stop(); }); liveStream = null; }
+    liveFlushAudio();
+    if(liveWs){ var w = liveWs; liveWs = null; try { w.onclose = null; w.close(); } catch(e){} }
+    if(liveSpeakSaved){ pinSpeak = liveSpeakSaved; liveSpeakSaved = null; }
+    if(!silent) liveSay("");
+  }
+  function liveStart(){
+    liveSay("Connecting…");
+    fetch("/api/live-token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ catalog: buildPinCatalog(), state: pinStateP() }) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if(!j || j.error || !j.token){ liveSay((j && j.error) || "Live is unavailable right now."); return; }
+        var url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService." + (j.locked ? "BidiGenerateContentConstrained" : "BidiGenerateContent") + "?access_token=" + encodeURIComponent(j.token);
+        var ws; try { ws = new WebSocket(url); } catch(e){ liveSay("Live connection failed to start."); return; }
+        liveWs = ws; liveOn = true; paintLiveBtn();
+        if("speechSynthesis" in window) speechSynthesis.cancel();
+        liveSpeakSaved = pinSpeak;
+        pinSpeak = function(t, after){ $("pinSay").textContent = "Pin: " + t; if(after) setTimeout(after, 300); };
+        ws.onopen = function(){ liveSay("Setting up…"); if(j.setup){ try { ws.send(JSON.stringify({ setup: j.setup })); } catch(e){} } setTimeout(function(){ if(liveOn && !liveCtx) liveSay("Setup is taking long — if this sticks, tap Stop and try again."); }, 15000); };
+        ws.onmessage = function(ev){ var msg; try { msg = JSON.parse(ev.data); } catch(e){ return; } liveHandle(msg); };
+        ws.onerror = function(){ liveSay("Live connection hiccup — tap Stop and try again."); };
+        ws.onclose = function(){ if(liveOn){ liveSay("Live Pin disconnected."); liveStop(true); } };
+        liveArmIdle();
+      })
+      .catch(function(){ liveSay("Couldn't reach the Live service."); });
+  }
+  if(liveBtn) liveBtn.addEventListener("click", function(){ if(liveOn) liveStop(); else liveStart(); });
+
   // Run mode: hands-free — Pin re-opens the mic after every answer and
   // every silence, until told "stop listening" (or the toggle).
   var pinRun = false, pinRunBlocked = false;
