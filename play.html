@@ -84,7 +84,7 @@
 </style>
 </head>
 <body>
-<div style="text-align:right;padding:8px 10px 0"><button id="themeBtn" type="button" style="background:#2a2e3c;color:#f2f0e9;border:1px solid #454b5e;border-radius:9px;padding:6px 12px;font-size:13px;cursor:pointer">☀️ Light mode</button></div>
+<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px 0"><a id="backHome" href="/" style="background:#2a2e3c;color:#f2f0e9;border:1px solid #454b5e;border-radius:9px;padding:6px 12px;font-size:13px;text-decoration:none">← Back to app</a><button id="themeBtn" type="button" style="background:#2a2e3c;color:#f2f0e9;border:1px solid #454b5e;border-radius:9px;padding:6px 12px;font-size:13px;cursor:pointer">☀️ Light mode</button></div>
 <div class="coverBox" id="coverBox"><img id="coverImg" alt="Album cover"></div>
 <div class="playerWrap" id="playerWrap"><iframe id="player" title="Fetch Player" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
 <audio id="audioPlayer" controls></audio>
@@ -148,6 +148,7 @@
   var slug = params.get("slug");
   var channel = params.get("channel");
   var hh = params.get("h") || "";
+  var bhEl = document.getElementById("backHome"); if(bhEl && hh) bhEl.href = "/?h=" + encodeURIComponent(hh);
   // ---------- Sound effects (ported note-for-note from MyMealPlanner) ----------
   var sfxCtx = null, sfxStuck = false;
   function sfxEnabled(){ try { return localStorage.getItem('vf-sfx') !== 'off'; } catch (e) { return true; } }
