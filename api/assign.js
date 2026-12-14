@@ -1,5 +1,5 @@
 import { readJson, writeJson } from './_blob.js';
-import { nsPrefix, householdFromReq } from './_households.js';
+import { nsPrefix } from './_households.js';
 
 // Playlist -> project assignments ("Webhooks" registry).
 // GET  /api/assign?h=<code>                       -> { assignments: [...] }
@@ -8,17 +8,20 @@ import { nsPrefix, householdFromReq } from './_households.js';
 // An assignment is only a written-down pairing: the project reads the
 // playlist from its feed address; nothing is pushed anywhere.
 export default async function handler(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') { res.status(204).end(); return; }
   try {
-    const h = householdFromReq(req);
-    if (!h) { res.status(400).json({ error: 'household required' }); return; }
-    const path = nsPrefix(h) + 'assignments.json';
     if (req.method === 'GET') {
+      const path = nsPrefix(req.query.h) + 'assignments.json';
       const doc = await readJson(path, { assignments: [] });
       res.status(200).json({ assignments: Array.isArray(doc.assignments) ? doc.assignments : [] });
       return;
     }
     if (req.method === 'POST') {
       const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+      const path = nsPrefix(body.h) + 'assignments.json';
       const doc = await readJson(path, { assignments: [] });
       const list = Array.isArray(doc.assignments) ? doc.assignments : [];
       if (body.action === 'add') {
