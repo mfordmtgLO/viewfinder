@@ -106,7 +106,7 @@ export default async function handler(req, res) {
     const setup = liveSetup(catalog, state);
     setup.model = 'models/' + model;
     const locked = await mint(key, Object.assign({}, base, { bidiGenerateContentSetup: setup }));
-    if (locked.token) { res.status(200).json({ token: locked.token, locked: true, voice: VOICE, model: model }); return; }
+    if (locked.token) { res.status(200).json({ token: locked.token, locked: true, voice: VOICE, model: model, setup: setup }); return; }
     lastErr = locked.err || lastErr;
     const plain = await mint(key, Object.assign({}, base));
     if (plain.token) { res.status(200).json({ token: plain.token, locked: false, voice: VOICE, model: model, setup: setup, note: 'Locked mint refused (' + lastErr + '); client sends the setup itself.' }); return; }
