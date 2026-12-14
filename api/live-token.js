@@ -92,6 +92,28 @@ export default async function handler(req, res) {
 
   const key = process.env.GEMINI_API_KEY;
   if (!key) { res.status(200).json({ error: 'My Gemini key is not set on this deployment yet.' }); return; }
+  // Diagnostic mode: tiny setup, one named model, no tools or catalog.
+  if (req.body && req.body.mode === 'minimal') {
+    const want = MODELS.indexOf(req.body.model) >= 0 ? req.body.model : MODELS[0];
+    const setup = {
+      model: 'models/' + want,
+      generationConfig: {
+        responseModalities: ['AUDIO'],
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICE } } },
+      },
+      systemInstruction: { parts: [{ text: 'You are Pin, a friendly music helper. Reply briefly out loud.' }] },
+    };
+    const nowM = Date.now();
+    const m = await mint(key, {
+      uses: 3,
+      expireTime: new Date(nowM + 30 * 60 * 1000).toISOString(),
+      newSessionExpireTime: new Date(nowM + 2 * 60 * 1000).toISOString(),
+      bidiGenerateContentSetup: setup,
+    });
+    if (m.token) { res.status(200).json({ token: m.token, locked: true, voice: VOICE, model: want, setup: setup, mode: 'minimal' }); return; }
+    res.status(200).json({ error: 'Minimal mint failed: ' + m.err });
+    return;
+  }
   const catalog = (req.body && req.body.catalog) || {};
   const state = (req.body && req.body.state) || {};
   const now = Date.now();
