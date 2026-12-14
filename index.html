@@ -512,6 +512,11 @@
       msg.toolCall.functionCalls.forEach(function(fc){
         var a = { type: fc.name }; var args = fc.args || {};
         Object.keys(args).forEach(function(k){ a[k] = args[k]; });
+        if(fc.name === "library_search"){
+          var lres = liveLibrarySearch(args.q || "");
+          if(liveWs && liveWs.readyState === 1){ try { liveWs.send(JSON.stringify({ toolResponse: { functionResponses: [{ id: fc.id, name: fc.name, response: { result: lres } }] } })); } catch(e){} }
+          return;
+        }
         try { pinExec(a); } catch(e){}
         if(liveWs && liveWs.readyState === 1){ try { liveWs.send(JSON.stringify({ toolResponse: { functionResponses: [{ id: fc.id, name: fc.name, response: { result: "done" } }] } })); } catch(e){} }
       });
@@ -538,6 +543,7 @@
   }
   function liveStart(){
     if(pinRecActive){ try { pinRecActive.abort(); } catch(e){} pinRecActive = null; }
+    fetchSongIndex(function(){});
     if(!playlistDirCache.length){
       liveSay("Loading your library first…");
       fetch(withH("/api/playlist")).then(function(r){ return r.json(); }).then(function(j){ if(j && j.playlists) playlistDirCache = j.playlists; liveStartGo(); }).catch(function(){ liveStartGo(); });
@@ -669,6 +675,29 @@
     if(!song || String(q).toLowerCase().indexOf(song.toLowerCase()) >= 0) return q;
     return q + " " + song;
   }
+  var songIndexCache = null, songIndexTried = false;
+  function fetchSongIndex(cb){
+    if(songIndexCache){ cb(songIndexCache); return; }
+    fetch(withH("/api/playlist?songindex=1")).then(function(r){ return r.json(); }).then(function(j){
+      if(j && Array.isArray(j.songs) && j.songs.length){ songIndexCache = j.songs; cb(songIndexCache); return; }
+      if(!songIndexTried){ songIndexTried = true; fetch(withH("/api/playlist?rebuildindex=1")).then(function(){ fetchSongIndex(cb); }).catch(function(){ cb([]); }); return; }
+      songIndexCache = (j && j.songs) || []; cb(songIndexCache);
+    }).catch(function(){ cb([]); });
+  }
+  function liveLibrarySearch(q){
+    if(!songIndexCache){ fetchSongIndex(function(){}); return "The song index is still loading — work from the catalog for a moment, then try library_search again."; }
+    var nq = String(q || "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+    if(!nq) return "No query given.";
+    var words = nq.split(" ").filter(function(w){ return w.length >= 2; });
+    var hits = [];
+    for(var k = 0; k < songIndexCache.length && hits.length < 8; k++){
+      var e = songIndexCache[k];
+      var hay = (String(e.t || "") + " " + String(e.a || "") + " " + String(e.al || "")).toLowerCase();
+      if(words.length && words.every(function(w){ return hay.indexOf(w) >= 0; })) hits.push({ title: e.t, artist: e.a, album: e.al, playlist: e.pl });
+    }
+    if(!hits.length) return "No matches in the library song index for: " + q;
+    return JSON.stringify(hits);
+  }
   function pinExec(a){
     if(!a || !a.type) return;
     if(a.type === "clarify"){ pinPending = a.pending || null; return; }
@@ -677,14 +706,24 @@
     if(a.type === "play_playlist" && a.slug){
       location.href = "/play.html?playlist=" + encodeURIComponent(a.slug) + "&autoplay=1" + hh;
     } else if(a.type === "play_album" && a.album){
-      scanPlaylistsFor(function(s){ return albumOfSong(s).toLowerCase() === String(a.album).toLowerCase(); }, function(slug){
-        if(slug) location.href = "/play.html?playlist=" + encodeURIComponent(slug) + "&album=" + encodeURIComponent(a.album) + hh;
-        else { var nsA = albumNameSlug(a.album); if(nsA) location.href = "/play.html?playlist=" + encodeURIComponent(nsA) + hh; else $("pinSay").textContent = "Pin: I couldn't find that album in your library after all."; }
+      fetchSongIndex(function(entries){
+        var wantA = normAlbumName(a.album), esA = null;
+        for(var k = 0; k < entries.length; k++){ if(entries[k].al && normAlbumName(entries[k].al) === wantA){ esA = entries[k]; break; } }
+        if(esA){ location.href = "/play.html?playlist=" + encodeURIComponent(esA.pl) + "&album=" + encodeURIComponent(a.album) + hh; return; }
+        scanPlaylistsFor(function(s){ return albumOfSong(s).toLowerCase() === String(a.album).toLowerCase(); }, function(slug){
+          if(slug) location.href = "/play.html?playlist=" + encodeURIComponent(slug) + "&album=" + encodeURIComponent(a.album) + hh;
+          else { var nsA = albumNameSlug(a.album); if(nsA) location.href = "/play.html?playlist=" + encodeURIComponent(nsA) + hh; else $("pinSay").textContent = "Pin: I couldn't find that album in your library after all."; }
+        });
       });
     } else if(a.type === "shuffle_album" && a.album){
-      scanPlaylistsFor(function(s){ return albumOfSong(s).toLowerCase() === String(a.album).toLowerCase(); }, function(slug){
-        if(slug) location.href = "/play.html?playlist=" + encodeURIComponent(slug) + "&album=" + encodeURIComponent(a.album) + "&shuffle=1" + hh;
-        else { var nsS = albumNameSlug(a.album); if(nsS) location.href = "/play.html?playlist=" + encodeURIComponent(nsS) + "&shuffle=1" + hh; else $("pinSay").textContent = "Pin: I couldn't find that album in your library after all."; }
+      fetchSongIndex(function(entries){
+        var wantS = normAlbumName(a.album), esS = null;
+        for(var k = 0; k < entries.length; k++){ if(entries[k].al && normAlbumName(entries[k].al) === wantS){ esS = entries[k]; break; } }
+        if(esS){ location.href = "/play.html?playlist=" + encodeURIComponent(esS.pl) + "&album=" + encodeURIComponent(a.album) + "&shuffle=1" + hh; return; }
+        scanPlaylistsFor(function(s){ return albumOfSong(s).toLowerCase() === String(a.album).toLowerCase(); }, function(slug){
+          if(slug) location.href = "/play.html?playlist=" + encodeURIComponent(slug) + "&album=" + encodeURIComponent(a.album) + "&shuffle=1" + hh;
+          else { var nsS = albumNameSlug(a.album); if(nsS) location.href = "/play.html?playlist=" + encodeURIComponent(nsS) + "&shuffle=1" + hh; else $("pinSay").textContent = "Pin: I couldn't find that album in your library after all."; }
+        });
       });
     } else if(a.type === "shuffle_artist" && a.artist){
       location.href = "/play.html?artist=" + encodeURIComponent(a.artist) + "&shuffle=1" + hh;
@@ -692,9 +731,12 @@
       var needle = String(a.title).toLowerCase();
       var hit = favs.find(function(s){ return String(s.title || "").toLowerCase().indexOf(needle) >= 0; }) || stable.find(function(s){ return String(s.title || "").toLowerCase().indexOf(needle) >= 0; });
       if(hit){ play(hit); return; }
-      scanPlaylistsFor(function(s){ return String(s.title || "").toLowerCase().indexOf(needle) >= 0; }, function(slug, idx){
-        if(slug) location.href = "/play.html?playlist=" + encodeURIComponent(slug) + "&at=" + idx + hh;
-        else $("pinSay").textContent = "Pin: I couldn't find that song in your library after all.";
+      fetchSongIndex(function(entries){
+        for(var k = 0; k < entries.length; k++){ if(String(entries[k].t || "").toLowerCase().indexOf(needle) >= 0){ location.href = "/play.html?playlist=" + encodeURIComponent(entries[k].pl) + "&at=" + entries[k].i + hh; return; } }
+        scanPlaylistsFor(function(s){ return String(s.title || "").toLowerCase().indexOf(needle) >= 0; }, function(slug, idx){
+          if(slug) location.href = "/play.html?playlist=" + encodeURIComponent(slug) + "&at=" + idx + hh;
+          else $("pinSay").textContent = "Pin: I couldn't find that song in your library after all.";
+        });
       });
     } else if(a.type === "dealers_choice" && (a.artist || a.q)){
       fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: pinAnchorQ(a.q || (a.artist + " songs")), kind: "song" }) })
@@ -727,7 +769,7 @@
     pinHistory.push({ who: "user", text: text });
     sfx("chatSend");
     var sendAsk = function(){
-    fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text, state: pinState(), catalog: buildCatalog(), history: pinHistory.slice(-6) }) })
+    fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text, state: pinState(), catalog: buildCatalog(), history: pinHistory.slice(-6), h: (typeof HH !== "undefined" && HH && HH.code) || undefined }) })
       .then(function(r){ return r.json(); })
       .then(function(j){
         var say = (j && j.say) || "Sorry — I didn't catch that.";
