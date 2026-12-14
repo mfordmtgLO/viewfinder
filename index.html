@@ -110,7 +110,7 @@
   .whRow{background:#12141a;border:1px solid #333845;border-radius:10px;padding:8px;margin:6px 0}
   html.light .whRow{background:#FFFDF6;border-color:#E4DCC6}
   .whFeed{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;word-break:break-all;opacity:.85;margin:4px 0 6px}
-  #webhookCard select{padding:9px;border-radius:8px}
+  #feedCard select{padding:9px;border-radius:8px}
   #chBody{max-height:52vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
   #stableList{max-height:44vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
   #chSaved{display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch}
@@ -290,7 +290,7 @@
       Playlist player: <code id="epPlaylistPlay"></code></p>
   </section>
 
-  <section class="card" id="webhookCard" data-tab="playlists">
+  <section class="card" id="feedCard" data-tab="playlists">
     <h2>🔗 Feeds</h2>
     <p class="small" style="margin-top:0">Point any playlist at a project — Power Card, the Forge, one of Kailand's sites, any website or dashboard you build. The project reads the playlist from its <b>feed address</b> below. Assigning never changes the playlist; it just writes the pairing down here so you can always find it, copy it, share it, or remove it.</p>
     <div class="row"><input id="whProject" type="text" placeholder="Project name — e.g. Power Card Forge" aria-label="Project name" style="flex:1"></div>
@@ -1642,7 +1642,7 @@
   function whAssignFor(p){
     whFillPlaylists(playlistDirCache);
     if($("whPlaylist")) $("whPlaylist").value = p.slug;
-    var card = $("webhookCard");
+    var card = $("feedCard");
     if(card) card.scrollIntoView({ behavior: "smooth", block: "start" });
     $("whMsg").textContent = "Assigning \u201C" + p.name + "\u201D — name the project and its website, then tap Assign.";
     var inp = $("whProject"); if(inp) setTimeout(function(){ try { inp.focus({ preventScroll: true }); } catch(e){} }, 350);
