@@ -390,7 +390,7 @@
     if(!done){ toggleCompact(); msg("Full screen isn't available on this device — compact viewer instead."); }
   });
   // ---------- Pin: voice + typed requests, Gemini brain at /api/ask ----------
-  var pinPending = null, pinHistory = [], pinMuted = false;
+  var pinPending = null, pinHistory = [], pinMuted = false, pinDeferSay = false;
   try { pinMuted = localStorage.getItem("vf-pin-mute") === "1"; } catch(e){}
   function paintPinMute(){ $("pinMute").textContent = pinMuted ? "🔇" : "🔊"; }
   function pinSpeak(t, after){
@@ -432,6 +432,21 @@
     if(pinSleepTimer){ clearTimeout(pinSleepTimer); pinSleepTimer = null; }
     var m = parseInt(minutes, 10) || 0;
     if(m > 0) pinSleepTimer = setTimeout(function(){ pinSleepTimer = null; pausePlayback(); pinSpeak("Sleep timer — music paused. Say resume when you want it back."); }, m * 60000);
+  }
+  function pinReadPlaylist(slug){
+    pinDeferSay = true;
+    fetch("/api/playlist?slug=" + encodeURIComponent(slug) + "&full=1&h=" + encodeURIComponent(HH.code || ""))
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        var songs = (j && j.songs) || [];
+        var name = (j && j.name) || slug;
+        if(!songs.length){ pinSpeak(name + " is empty right now.", function(){ if(pinRun) pinListen(); }); return; }
+        var n = pinRun ? 3 : 5;
+        var first = songs.slice(0, n).map(function(s){ return s.title; }).join("; ");
+        var txt = name + ": " + songs.length + (songs.length === 1 ? " song. " : " songs. ") + "First up: " + first + (songs.length > n ? " — and " + (songs.length - n) + " more." : ".");
+        pinSpeak(txt, function(){ if(pinRun) pinListen(); });
+      })
+      .catch(function(){ pinSpeak("I couldn't open that playlist just now.", function(){ if(pinRun) pinListen(); }); });
   }
   function pinListen(){
     if("speechSynthesis" in window && speechSynthesis.speaking) speechSynthesis.cancel();
@@ -520,6 +535,8 @@
     else if(a.type === "resume"){ resumePlayback(); }
     else if(a.type === "restart"){ if(pinNow) play(pinNow); }
     else if(a.type === "sleep"){ pinSleepHome(a.minutes); }
+    else if(a.type === "read_playlist" && a.slug){ pinReadPlaylist(a.slug); }
+    else if(a.type === "more_like_this"){ if(pinNow){ setKind("song"); $("q").value = artistOfSong(pinNow) || pinNow.title; showTab("find"); $("searchBtn").click(); } }
   }
   function pinAsk(text){
     text = String(text || "").trim(); if(!text) return;
@@ -535,7 +552,8 @@
         var act = (j && j.action) || { type: "none" };
         sfx(act.type && act.type !== "none" && act.type !== "clarify" ? "chime" : "chatRecv");
         pinExec(act);
-        pinSpeak(say, function(){ if(pinPending || pinRun) pinListen(); });
+        if(!pinDeferSay) pinSpeak(say, function(){ if(pinPending || pinRun) pinListen(); });
+        pinDeferSay = false;
       })
       .catch(function(){ pinSpeak("I couldn't reach my brain — check the connection and try me again."); });
   }
