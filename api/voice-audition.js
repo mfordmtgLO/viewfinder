@@ -7,7 +7,7 @@
 // POST { voice, text } -> { audio: <base64 wav>, voice, cached }
 import { put, get } from '@vercel/blob';
 
-export const config = { maxDuration: 120 };
+export const config = { maxDuration: 300 };
 
 const VOICES = ['Aoede', 'Kore', 'Leda', 'Sulafat', 'Callirrhoe', 'Autonoe', 'Despina', 'Erinome', 'Laomedeia', 'Vindemiatrix', 'Pulcherrima', 'Achird'];
 
@@ -43,7 +43,7 @@ async function writeCache(key, b64) {
 
 async function renderOnce(model, key, body) {
   const ctl = new AbortController();
-  const timer = setTimeout(function(){ ctl.abort(); }, 25000);
+  const timer = setTimeout(function(){ ctl.abort(); }, 140000);
   try {
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
       method: 'POST',
@@ -88,7 +88,7 @@ export default async function handler(req, res) {
     },
   });
   let lastErr = '';
-  for (const model of ['gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts', 'gemini-3.5-flash-preview-tts']) {
+  for (const model of ['gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts']) {
     const out = await renderOnce(model, key, body);
     if (out.pcm) {
       const b64 = wavWrap(out.pcm).toString('base64');
@@ -96,7 +96,7 @@ export default async function handler(req, res) {
       res.status(200).json({ audio: b64, voice: voice, cached: false });
       return;
     }
-    lastErr = out.err || lastErr;
+    if (!lastErr) lastErr = out.err || '';
   }
   res.status(200).json({ error: 'Voice render failed: ' + lastErr });
 }
