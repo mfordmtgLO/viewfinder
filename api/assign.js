@@ -1,7 +1,7 @@
 import { readJson, writeJson } from './_blob.js';
 import { nsPrefix } from './_households.js';
 
-// Playlist -> project assignments ("Webhooks" registry).
+// Playlist -> project assignments ("Feeds" registry).
 // GET  /api/assign?h=<code>                       -> { assignments: [...] }
 // POST { action:"add", project, url, slug, name } -> { ok, assignments } (dupe-safe)
 // POST { action:"remove", id }                    -> { ok, assignments }
