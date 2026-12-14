@@ -17,7 +17,7 @@
   body{margin:0;background:#000;color:#f2f0e9;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
   .playerWrap{position:relative;padding-top:56.25%;background:#000}
   .playerWrap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
-  .playerWrap.compact{padding-top:90px}
+  .playerWrap.compact{padding-top:56.25%}
   .coverBox{display:none;text-align:center;padding:18px 0 4px}
   .coverBox img{width:240px;height:240px;object-fit:cover;border-radius:12px}
   .coverBox.on{display:block}
@@ -291,7 +291,7 @@
     var ap = document.getElementById("audioPlayer");
     if(v.provider === "audio"){
       document.getElementById("player").src = ""; currentEmbed = "";
-      ap.src = v.url; ap.style.display = "block"; ap.play().catch(function(){});
+      ap.src = v.url; ap.style.display = "block"; ap.onplay = function(){ ppPlaying = true; }; ap.onpause = function(){ ppPlaying = false; }; ap.play().catch(function(){ ppPlaying = false; });
       return;
     }
     ap.pause(); ap.removeAttribute("src"); ap.style.display = "none";
@@ -307,7 +307,7 @@
         }
         src = v.embed + "?rel=0&autoplay=1&enablejsapi=1" + (rest.length ? "&playlist=" + rest.join(",") : "") + (effLoop && queue.length ? "&loop=1" : "");
       }
-      if(src !== currentEmbed){ currentEmbed = src; document.getElementById("player").src = src; }
+      if(src !== currentEmbed){ currentEmbed = src; document.getElementById("player").src = src; ytWantsPlay = true; ytStateKnown = false; ytNudge(); }
     }
     else if(v.watch){ document.getElementById("title").innerHTML = ""; var a = document.createElement("a"); a.href = v.watch; a.textContent = "Open this video ↗"; a.style.color = "#c9a227"; document.getElementById("title").appendChild(a); }
   }
@@ -348,8 +348,21 @@
   // ---- Basic viewer controls: play/pause, full screen, compact ----
   var ppPlaying = true;
   function ytCmdP(func){ var f = document.getElementById("player"); if(f && f.contentWindow) f.contentWindow.postMessage(JSON.stringify({ event: "command", func: func, args: [] }), "*"); }
-  function pausePlaybackP(){ var ap = document.getElementById("audioPlayer"); if(ap && ap.getAttribute("src") && !ap.paused) ap.pause(); else ytCmdP("pauseVideo"); ppPlaying = false; }
-  function resumePlaybackP(){ var ap = document.getElementById("audioPlayer"); if(ap && ap.getAttribute("src") && ap.paused) ap.play().catch(function(){}); else ytCmdP("playVideo"); ppPlaying = true; }
+  var ytWantsPlay = false, ytStateKnown = false;
+  function ytListenReg(){ var f = document.getElementById("player"); if(f && f.contentWindow){ try { f.contentWindow.postMessage(JSON.stringify({ event: "listening", id: "vf", channel: "widget" }), "*"); } catch(e){} } }
+  function ytNudge(){
+    ytListenReg();
+    setTimeout(ytListenReg, 500);
+    setTimeout(function(){ ytListenReg(); if(ytWantsPlay && !ytStateKnown) ytCmdP("playVideo"); }, 1500);
+  }
+  window.addEventListener("message", function(e){
+    var d = null; try { d = typeof e.data === "string" ? JSON.parse(e.data) : e.data; } catch(err){ return; }
+    if(!d) return;
+    if(d.event === "onReady"){ ytListenReg(); if(ytWantsPlay) ytCmdP("playVideo"); }
+    else if(d.event === "infoDelivery" && d.info && typeof d.info.playerState === "number"){ ytStateKnown = true; ppPlaying = (d.info.playerState === 1 || d.info.playerState === 3); }
+  });
+  function pausePlaybackP(){ ytWantsPlay = false; var ap = document.getElementById("audioPlayer"); if(ap && ap.getAttribute("src") && !ap.paused) ap.pause(); else ytCmdP("pauseVideo"); ppPlaying = false; }
+  function resumePlaybackP(){ ytWantsPlay = true; var ap = document.getElementById("audioPlayer"); if(ap && ap.getAttribute("src") && ap.paused) ap.play().catch(function(){}); else ytCmdP("playVideo"); ppPlaying = true; }
   document.getElementById("btnPP").addEventListener("click", function(){ sfx("pop"); if(ppPlaying) pausePlaybackP(); else resumePlaybackP(); });
   function toggleCompactP(){ var on = document.body.classList.toggle("compact"); document.getElementById("compactBtn").textContent = on ? "🗗 Full view" : "🗗 Compact"; if(on) window.scrollTo(0, 0); }
   document.getElementById("compactBtn").addEventListener("click", toggleCompactP);
@@ -479,6 +492,7 @@
     else if(a.type === "resume") resumePlaybackP();
     else if(a.type === "restart"){ if(queueIdx >= 0 && queue[queueIdx]) setVideo(queue[queueIdx]); }
     else if(a.type === "shuffle_all"){ pinShuffleAll(); }
+    else if(a.type === "shuffle_queue"){ if(queueIdx >= 0 && queue.length > queueIdx + 1){ var head = queue.slice(0, queueIdx + 1); queue = head.concat(shuffleArr(queue.slice(queueIdx + 1))); var pn2 = document.getElementById("plName"); if(pn2) pn2.textContent = "🎲 Up next — shuffled"; } }
     else if(a.type === "queue_build" && a.segments && a.segments.length){ pinQueueBuild(a.segments); }
     else if(a.type === "mood_mix" && a.vibe){ var hhM = params.get("h") || hh; location.href = "/?mix=" + encodeURIComponent(a.vibe) + (hhM ? "&h=" + encodeURIComponent(hhM) : ""); }
     else if(a.type === "read_playlist" && a.slug){ pinReadPlaylistP(a.slug); }
