@@ -63,7 +63,7 @@ export default async function handler(req, res) {
       res.send('<html><body style="font-family:sans-serif;padding:24px"><h2>Google sign-in is not set up yet</h2><p>The server is missing its Google OAuth client settings. Once those are added in the Vercel project settings, this will take you to Google.</p><p><a href="' + ORIGIN + '/?h=' + encodeURIComponent(h) + '">Back to Fetch Player</a></p></body></html>');
       return;
     }
-    const url = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=' + encodeURIComponent(cid) + '&redirect_uri=' + encodeURIComponent(REDIRECT) + '&response_type=code&scope=' + encodeURIComponent(SCOPE) + '&access_type=offline&prompt=consent&state=' + encodeURIComponent(h);
+    const url = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=' + encodeURIComponent(cid) + '&redirect_uri=' + encodeURIComponent(REDIRECT) + '&response_type=code&scope=' + encodeURIComponent(SCOPE) + '&access_type=offline&prompt=select_account%20consent&state=' + encodeURIComponent(h);
     res.redirect(302, url);
     return;
   }
