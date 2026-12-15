@@ -1,11 +1,15 @@
 import { readJson, writeJson } from './_blob.js';
 import { nsPrefix } from './_households.js';
+import { normalizeAuth } from './_ytauth.js';
 
-// Google sign-in for YouTube Sync (read-only).
+// Google sign-in for YouTube Sync (read-only). A household can connect
+// MORE THAN ONE channel (e.g. a work channel and a play channel); each
+// connection is stored under its channel id in yt-auth.json's
+// connections map, with its own refresh token.
 // GET  /api/yt-auth?h=<code>           -> bounce to Google's consent screen
-// GET  /api/yt-auth?code=..&state=<h>  -> exchange code, store sign-in, bounce home
-// POST {action:"status", h}            -> { connected, channelTitle, lastSyncAt, configured }
-// POST {action:"disconnect", h}        -> clears the stored sign-in
+// GET  /api/yt-auth?code=..&state=<h>  -> exchange code, store that channel's sign-in, bounce home
+// POST {action:"status", h}            -> { connected, connections:[{channelId, channelTitle, lastSyncAt}], configured }
+// POST {action:"disconnect", h, channelId?} -> removes that channel's sign-in (all of them when no channelId)
 // Client id/secret live in Vercel env vars, never in code.
 const ORIGIN = 'https://viewfinder-theta.vercel.app';
 const REDIRECT = ORIGIN + '/api/yt-auth';
@@ -20,13 +24,28 @@ export default async function handler(req, res) {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
     const prefix = nsPrefix(body.h);
     if (body.action === 'status') {
-      const auth = await readJson(prefix + 'yt-auth.json', null);
-      const sync = await readJson(prefix + 'yt-sync.json', null);
-      res.status(200).json({ connected: !!(auth && auth.refreshToken), channelTitle: (auth && auth.channelTitle) || '', lastSyncAt: (sync && sync.lastSyncAt) || null, configured: !!(cid && secret) });
+      const auth = normalizeAuth(await readJson(prefix + 'yt-auth.json', null));
+      const connections = [];
+      for (const c of Object.values(auth.connections)) {
+        if (!c || !c.refreshToken) continue;
+        let lastSyncAt = null;
+        const reg = await readJson(prefix + 'yt-sync-' + (c.channelId || 'default') + '.json', null);
+        if (reg && reg.lastSyncAt) lastSyncAt = reg.lastSyncAt;
+        else {
+          const legacy = await readJson(prefix + 'yt-sync.json', null);
+          if (legacy && legacy.channelId === c.channelId) lastSyncAt = legacy.lastSyncAt || null;
+        }
+        connections.push({ channelId: c.channelId || '', channelTitle: c.channelTitle || '', connectedAt: c.connectedAt || '', lastSyncAt });
+      }
+      const lastSyncAt = connections.reduce((m, c) => (c.lastSyncAt && (!m || c.lastSyncAt > m) ? c.lastSyncAt : m), null);
+      res.status(200).json({ connected: connections.length > 0, connections, channelTitle: connections.length ? connections[0].channelTitle : '', lastSyncAt, configured: !!(cid && secret) });
       return;
     }
     if (body.action === 'disconnect') {
-      await writeJson(prefix + 'yt-auth.json', { connected: false, disconnectedAt: new Date().toISOString() });
+      const auth = normalizeAuth(await readJson(prefix + 'yt-auth.json', null));
+      if (body.channelId) delete auth.connections[body.channelId];
+      else auth.connections = {};
+      await writeJson(prefix + 'yt-auth.json', auth);
       res.status(200).json({ ok: true });
       return;
     }
@@ -48,7 +67,11 @@ export default async function handler(req, res) {
           const it = (cj.items || [])[0] || {};
           channelId = it.id || ''; channelTitle = (it.snippet || {}).title || '';
         } catch (e) {}
-        await writeJson(nsPrefix(h) + 'yt-auth.json', { refreshToken: tj.refresh_token, channelId, channelTitle, connectedAt: new Date().toISOString() });
+        const prefix = nsPrefix(h);
+        const auth = normalizeAuth(await readJson(prefix + 'yt-auth.json', null));
+        const key = channelId || 'default';
+        auth.connections[key] = { refreshToken: tj.refresh_token, channelId, channelTitle, connectedAt: new Date().toISOString() };
+        await writeJson(prefix + 'yt-auth.json', auth);
         res.redirect(302, ORIGIN + '/?h=' + encodeURIComponent(h) + '&ytconnected=1');
         return;
       } catch (e) {
