@@ -269,11 +269,11 @@
     </div>
     <div id="ytSyncBox" class="srow" style="display:block">
       <div><b>🔄 YouTube Sync</b> <span id="ytSyncStatus" class="small">Checking…</span></div>
-      <p class="small" style="margin:4px 0 0">Sync makes YouTube the source of truth for your own playlists below: adds, deletes, renames, and song order mirror your account. Playlists you saved from other channels can't sync — YouTube doesn't offer them to any app — so those stay imported by link.</p>
+      <p class="small" style="margin:4px 0 0">Sync makes YouTube the source of truth for your own playlists below: adds, deletes, renames, and song order mirror your channels. You can connect more than one channel — say a work channel and a play channel — and each one mirrors independently. Playlists you saved from other people's channels can't sync — YouTube doesn't offer them to any app — so those stay imported by link.</p>
+      <div id="ytChannels" style="margin-top:4px"></div>
       <div class="b" style="margin-top:6px">
         <button id="ytSignIn" type="button" style="display:none">Sign in with Google</button>
         <button id="ytSyncNow" type="button" style="display:none">↻ Sync now</button>
-        <button id="ytDisconnect" type="button" style="display:none">Disconnect</button>
       </div>
       <p class="small" id="ytSyncMsg" style="margin:4px 0 0"></p>
     </div>
@@ -1597,19 +1597,30 @@
     });
   }
   var ytSyncState = {};
+  function ytEsc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function ytSyncStatus(){
     fetch("/api/yt-auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "status", h: HH.code || undefined }) })
       .then(function(r){ return r.json(); }).then(function(j){
         ytSyncState = j || {};
         var st = $("ytSyncStatus"); if(!st) return;
-        if(j && j.connected){
-          st.textContent = "— connected to " + (j.channelTitle || "your channel") + (j.lastSyncAt ? (" · last synced " + new Date(j.lastSyncAt).toLocaleString()) : " · not synced yet");
-          $("ytSignIn").style.display = "none"; $("ytSyncNow").style.display = ""; $("ytDisconnect").style.display = "";
-          var stale = !j.lastSyncAt || (Date.now() - new Date(j.lastSyncAt).getTime() > 6 * 3600 * 1000);
+        var conns = (j && j.connections) || [];
+        var box = $("ytChannels");
+        if(conns.length){
+          st.textContent = "— " + conns.length + (conns.length === 1 ? " channel" : " channels") + " connected";
+          $("ytSignIn").textContent = "＋ Connect another channel";
+          $("ytSignIn").style.display = ""; $("ytSyncNow").style.display = "";
+          if(box){
+            box.innerHTML = conns.map(function(c){
+              return "<div class=\"small\" style=\"margin:2px 0\">📺 <b>" + ytEsc(c.channelTitle || "Channel") + "</b> · " + (c.lastSyncAt ? ("last synced " + new Date(c.lastSyncAt).toLocaleString()) : "not synced yet") + " <button type=\"button\" data-ytdisc=\"" + ytEsc(c.channelId) + "\">Disconnect</button></div>";
+            }).join("");
+          }
+          var stale = conns.some(function(c){ return !c.lastSyncAt || (Date.now() - new Date(c.lastSyncAt).getTime() > 6 * 3600 * 1000); });
           if(stale && !sessionStorage.getItem("vf-ytauto")){ sessionStorage.setItem("vf-ytauto", "1"); ytSyncRun(); }
         } else {
           st.textContent = (j && j.configured === false) ? "— setup not finished (the server is missing its Google client settings)" : "— not connected";
-          $("ytSignIn").style.display = ""; $("ytSyncNow").style.display = "none"; $("ytDisconnect").style.display = "none";
+          $("ytSignIn").textContent = "Sign in with Google";
+          $("ytSignIn").style.display = ""; $("ytSyncNow").style.display = "none";
+          if(box) box.innerHTML = "";
         }
       }).catch(function(){});
   }
@@ -1617,8 +1628,13 @@
     var m = $("ytSyncMsg"); if(m) m.textContent = "Syncing with YouTube — a big library can take a minute…";
     fetch("/api/yt-sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ h: HH.code || undefined }) })
       .then(function(r){ return r.json(); }).then(function(j){
-        if(j && j.ok){ if(m) m.textContent = "Synced ✓ — " + j.playlists + " playlists (" + j.added + " new, " + j.updated + " updated, " + j.removed + " removed), " + j.songs + " songs, exactly as on YouTube."; sfx("success"); refreshPlaylists(); }
-        else if(j && j.error === "auth_expired"){ if(m) m.textContent = "Your Google sign-in has expired — Google expires test-mode sign-ins about weekly. Tap Sign in with Google to reconnect."; ytSyncStatus(); }
+        if(j && j.ok){
+          var parts = (j.channels || []).map(function(c){ return c.channel + ": " + c.playlists + " playlists (" + c.added + " new, " + c.updated + " updated, " + c.removed + " removed), " + c.songs + " songs"; });
+          var msg = "Synced ✓ — " + (parts.length ? parts.join(" · ") : (j.playlists + " playlists, " + j.songs + " songs")) + ", exactly as on YouTube.";
+          if(j.failed && j.failed.length) msg += " ⚠️ " + j.failed.map(function(f){ return f.channel; }).join(", ") + " couldn't sync — its sign-in may have expired; disconnect it above and connect it again.";
+          if(m) m.textContent = msg; sfx("success"); refreshPlaylists(); ytSyncStatus();
+        }
+        else if(j && j.error === "auth_expired"){ if(m) m.textContent = "Your Google sign-in has expired — Google expires test-mode sign-ins about weekly. Disconnect the channel above and connect it again."; ytSyncStatus(); }
         else if(j && j.error === "not_connected"){ if(m) m.textContent = "Not connected yet — sign in with Google first."; }
         else if(j && j.error === "not_configured"){ if(m) m.textContent = "Server setup isn't finished — the Google client settings are missing."; }
         else if(m) m.textContent = "Sync hit a snag" + (j && j.diag ? " (" + j.diag + ")" : "") + " — try again.";
@@ -1626,10 +1642,15 @@
   }
   $("ytSignIn").addEventListener("click", function(){ location.href = "/api/yt-auth?h=" + encodeURIComponent(HH.code || ""); });
   $("ytSyncNow").addEventListener("click", function(){ sessionStorage.setItem("vf-ytauto", "1"); ytSyncRun(); });
-  $("ytDisconnect").addEventListener("click", function(){
-    if(!window.confirm("Disconnect YouTube Sync? Your playlists stay exactly as they are; syncing just stops.")) return;
-    fetch("/api/yt-auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "disconnect", h: HH.code || undefined }) })
-      .then(function(){ $("ytSyncMsg").textContent = "Disconnected ✓"; ytSyncStatus(); });
+  $("ytChannels").addEventListener("click", function(e){
+    var b = e.target && e.target.closest ? e.target.closest("[data-ytdisc]") : null;
+    if(!b) return;
+    var chId = b.getAttribute("data-ytdisc");
+    var conn = (ytSyncState.connections || []).filter(function(c){ return c.channelId === chId; })[0];
+    var name = (conn && conn.channelTitle) || "this channel";
+    if(!window.confirm("Disconnect " + name + "? Its playlists stay exactly as they are; syncing just stops for that channel.")) return;
+    fetch("/api/yt-auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "disconnect", h: HH.code || undefined, channelId: chId }) })
+      .then(function(){ $("ytSyncMsg").textContent = "Disconnected " + name + " ✓"; ytSyncStatus(); });
   });
   try {
     var qpYt = new URLSearchParams(location.search);
